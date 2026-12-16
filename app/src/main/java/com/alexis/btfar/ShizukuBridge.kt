@@ -83,7 +83,7 @@ object ShizukuBridge {
             val args = Shizuku.UserServiceArgs(ComponentName(context.packageName, HeadsetControlService::class.java.name))
                 .processNameSuffix("headset")
                 .daemon(false)
-                .version(1)
+                .version(3)
             try {
                 Shizuku.bindUserService(args, connection)
             } catch (e: Throwable) {
