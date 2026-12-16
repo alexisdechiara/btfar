@@ -76,4 +76,24 @@ class ProximityEngineTest {
         assertEquals(1, actions.size)
         assertNull(e.tick(201_000L, threshold))
     }
+
+    @Test fun resumingInFarStateCanStillSendNear() {
+        // After BT Far disconnected the headset, the restarted engine starts in FAR
+        val e = ProximityEngine(startedAt = 0, initialState = State.FAR)
+        val near = run(e, 0, 5, -60)
+        assertEquals(Action.NEAR, near.first().second)
+    }
+
+    @Test fun configChangesApplyLive() {
+        val e = ProximityEngine(startedAt = 0, config = EngineConfig(farDwellMs = 3_000))
+        assertEquals(listOf(3 to Action.FAR), run(e, 0, 10, -95))
+        e.config = EngineConfig(windowSize = 1)
+        e.onSample(-50, 11_000)
+        assertEquals(-50, e.average())
+    }
+
+    @Test fun distanceIsAboutOneMeterAtTxPower() {
+        assertEquals(1.0, Distance.estimateMeters(-59, -59), 0.001)
+        assertEquals(true, Distance.estimateMeters(-85, -59) > 5)
+    }
 }

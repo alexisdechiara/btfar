@@ -5,29 +5,36 @@ import kotlin.math.roundToInt
 /*
  * Pure, clock-injected state machine (no Android classes) so it can be unit tested.
  *
- * - Keeps a sliding window of the last [windowSize] RSSI samples and exposes their mean.
- * - FAR fires when the mean stays below the threshold for [farDwellMs]. A headset that is really
- *   out of range stops advertising, so no new sample ever arrives: silence for [lostAfterMs] is
+ * - Keeps a sliding window of the last windowSize RSSI samples and exposes their mean.
+ * - FAR fires when the mean stays below the threshold for farDwellMs. A headset that is really
+ *   out of range stops advertising, so no new sample ever arrives: silence for lostAfterMs is
  *   therefore treated as "below threshold" too, otherwise FAR could practically never trigger.
- * - FAR is rate limited to one send per [farCooldownMs]. While the cooldown blocks it, the
+ * - FAR is rate limited to one send per farCooldownMs. While the cooldown blocks it, the
  *   condition stays pending and is retried on the next tick.
- * - NEAR fires only after a FAR, when the mean climbs above threshold + [nearHysteresisDb]
+ * - NEAR fires only after a FAR, when the mean climbs above threshold + nearHysteresisDb
  *   (default -85 -> -75 dBm).
  *
  * All times are monotonic milliseconds (SystemClock.elapsedRealtime in the service).
  */
+data class EngineConfig(
+    val windowSize: Int = 5,
+    val farDwellMs: Long = 10_000,
+    val lostAfterMs: Long = 10_000,
+    val farCooldownMs: Long = 60_000,
+    val nearHysteresisDb: Int = 10,
+)
+
 class ProximityEngine(
     private val startedAt: Long,
-    private val windowSize: Int = 5,
-    private val farDwellMs: Long = 10_000,
-    private val lostAfterMs: Long = 10_000,
-    private val farCooldownMs: Long = 60_000,
-    private val nearHysteresisDb: Int = 10,
+    /** Replaced live when the user changes the advanced settings. */
+    var config: EngineConfig = EngineConfig(),
+    /** FAR when resuming after BT Far disconnected the headset, so that NEAR can still fire. */
+    initialState: State = State.UNKNOWN,
 ) {
     enum class State { UNKNOWN, NEAR, FAR }
     enum class Action { FAR, NEAR }
 
-    var state = State.UNKNOWN
+    var state = initialState
         private set
 
     private val window = ArrayDeque<Int>()
@@ -39,14 +46,17 @@ class ProximityEngine(
         // Samples older than the loss delay no longer describe the current distance
         if (isLost(now)) window.clear()
         window.addLast(rssi)
-        while (window.size > windowSize) window.removeFirst()
+        while (window.size > config.windowSize) window.removeFirst()
         lastSampleAt = now
     }
 
-    fun average(): Int? =
-        if (window.isEmpty()) null else window.average().roundToInt()
+    fun average(): Int? {
+        // The window size may have been reduced since the last sample
+        val values = window.toList().takeLast(config.windowSize)
+        return if (values.isEmpty()) null else values.average().roundToInt()
+    }
 
-    fun isLost(now: Long): Boolean = now - (lastSampleAt ?: startedAt) >= lostAfterMs
+    fun isLost(now: Long): Boolean = now - (lastSampleAt ?: startedAt) >= config.lostAfterMs
 
     /** Evaluates the rules at [now]; returns the broadcast to send, if any. */
     fun tick(now: Long, farThresholdDbm: Int): Action? {
@@ -61,9 +71,9 @@ class ProximityEngine(
         }
 
         val since = belowSince
-        if (since != null && state != State.FAR && now - since >= farDwellMs) {
+        if (since != null && state != State.FAR && now - since >= config.farDwellMs) {
             val last = lastFarSentAt
-            if (last == null || now - last >= farCooldownMs) {
+            if (last == null || now - last >= config.farCooldownMs) {
                 state = State.FAR
                 lastFarSentAt = now
                 return Action.FAR
@@ -71,7 +81,7 @@ class ProximityEngine(
             return null
         }
 
-        if (state == State.FAR && !lost && avg != null && avg > farThresholdDbm + nearHysteresisDb) {
+        if (state == State.FAR && !lost && avg != null && avg > farThresholdDbm + config.nearHysteresisDb) {
             state = State.NEAR
             belowSince = null
             return Action.NEAR
