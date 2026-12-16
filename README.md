@@ -13,6 +13,16 @@ un casque identifié par son adresse MAC et envoie deux broadcasts d'intent selo
 - Les broadcasts portent les extras `rssi` et `threshold` (Int). Ils sont implicites : un récepteur
   enregistré dynamiquement (Tasker, MacroDroid, Automate...) les reçoit.
 
+## Déconnexion du casque (Shizuku, optionnel)
+
+Android n'offre pas d'API publique pour déconnecter un casque Bluetooth. Avec l'interrupteur
+« Déconnecter le casque (Shizuku) », l'app déconnecte le casque au FAR et le reconnecte au NEAR
+(`BluetoothDevice.disconnect()` / `connect()`, appelés par réflexion dans un processus lancé par Shizuku,
+qui détient `BLUETOOTH_PRIVILEGED`). Prérequis : installer Shizuku, le démarrer (débogage sans fil, à refaire
+après chaque redémarrage) puis autoriser l'app. Si l'adresse Bluetooth classique du casque diffère de son
+adresse BLE, la renseigner dans le champ « MAC à déconnecter ». Le résultat de la dernière action s'affiche
+à l'écran. Les broadcasts FAR/NEAR sont envoyés dans tous les cas.
+
 ## Utilisation
 
 1. Saisir l'adresse MAC (`AA:BB:CC:DD:EE:FF`) puis **Enregistrer**.

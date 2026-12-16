@@ -26,6 +26,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -92,9 +93,14 @@ private fun Screen() {
     val savedMac by Settings.mac.collectAsStateWithLifecycle()
     val threshold by Settings.thresholdDbm.collectAsStateWithLifecycle()
     val enabled by Settings.enabled.collectAsStateWithLifecycle()
+    val savedAudioMac by Settings.audioMac.collectAsStateWithLifecycle()
+    val useShizuku by Settings.useShizuku.collectAsStateWithLifecycle()
 
     var macInput by remember { mutableStateOf(savedMac) }
     var macError by remember { mutableStateOf(false) }
+    var audioMacInput by remember { mutableStateOf(savedAudioMac) }
+    var audioMacError by remember { mutableStateOf(false) }
+    var shizuku by remember { mutableStateOf(ShizukuBridge.status(ctx)) }
     var missing by remember { mutableStateOf(ctx.missingPermissions()) }
     var exempt by remember { mutableStateOf(ctx.batteryExempt()) }
 
@@ -105,6 +111,7 @@ private fun Screen() {
             if (e == Lifecycle.Event.ON_RESUME) {
                 missing = ctx.missingPermissions()
                 exempt = ctx.batteryExempt()
+                shizuku = ShizukuBridge.status(ctx)
             }
         }
         lifecycle.addObserver(obs)
@@ -151,6 +158,7 @@ private fun Screen() {
                     },
                 )
                 Text("État : ${snap.state}")
+                snap.lastAction?.let { Text(it) }
             }
         }
 
@@ -195,6 +203,42 @@ private fun Screen() {
                 steps = Settings.MAX_THRESHOLD_DBM - Settings.MIN_THRESHOLD_DBM - 1,
             )
         }
+
+        HorizontalDivider()
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+            Column(Modifier.weight(1f)) {
+                Text("Déconnecter le casque (Shizuku)", style = MaterialTheme.typography.titleMedium)
+                Text("FAR : déconnexion · NEAR : reconnexion", style = MaterialTheme.typography.bodySmall)
+            }
+            Switch(checked = useShizuku, onCheckedChange = { Settings.setUseShizuku(it) })
+        }
+        Text(
+            when (shizuku) {
+                ShizukuBridge.Status.NOT_INSTALLED -> "Shizuku n'est pas installé."
+                ShizukuBridge.Status.NOT_RUNNING -> "Shizuku est installé mais pas démarré (le lancer via débogage sans fil)."
+                ShizukuBridge.Status.NO_PERMISSION -> "Shizuku actif : autorisation de l'app requise."
+                ShizukuBridge.Status.READY -> "Shizuku prêt."
+            },
+            style = MaterialTheme.typography.bodySmall,
+        )
+        if (shizuku == ShizukuBridge.Status.NO_PERMISSION) {
+            OutlinedButton(onClick = { ShizukuBridge.requestPermission() }, Modifier.fillMaxWidth()) { Text("Autoriser dans Shizuku") }
+        }
+        OutlinedTextField(
+            value = audioMacInput,
+            onValueChange = { audioMacInput = it; audioMacError = false },
+            label = { Text("MAC Bluetooth à déconnecter (optionnel)") },
+            placeholder = { Text("Vide = même adresse que ci-dessus") },
+            isError = audioMacError,
+            supportingText = { if (audioMacError) Text("Format attendu : AA:BB:CC:DD:EE:FF") },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        Button(onClick = {
+            if (audioMacInput.isBlank()) { Settings.setAudioMac(""); return@Button }
+            val n = Settings.normalizeMac(audioMacInput)
+            if (n == null) audioMacError = true else { Settings.setAudioMac(n); audioMacInput = n }
+        }) { Text("Enregistrer") }
 
         if (missing.isNotEmpty()) {
             OutlinedButton(onClick = { permissionLauncher.launch(requiredPermissions) }, Modifier.fillMaxWidth()) {

@@ -42,6 +42,7 @@ class BleScanService : Service() {
     private var lastRssi: Int? = null
     private var scanError: String? = null
     private var lastNotificationText = ""
+    private var lastAction: String? = null
 
     private val callback = object : ScanCallback() {
         override fun onScanResult(callbackType: Int, result: ScanResult) {
@@ -80,7 +81,10 @@ class BleScanService : Service() {
             ensureScanning(mac, now)
 
             val action = engine.tick(now, Settings.thresholdDbm.value)
-            if (action != null) sendBroadcast(action)
+            if (action != null) {
+                sendBroadcast(action)
+                disconnectOrReconnect(action)
+            }
 
             val snapshot = MonitorState.Snapshot(
                 running = true,
@@ -89,6 +93,7 @@ class BleScanService : Service() {
                 lost = engine.isLost(now),
                 state = engine.state,
                 error = scanError,
+                lastAction = lastAction,
             )
             MonitorState.publish(snapshot)
             updateNotification(snapshot)
@@ -149,6 +154,16 @@ class BleScanService : Service() {
         } catch (_: IllegalStateException) {
         }
         scanner = null
+    }
+
+    private fun disconnectOrReconnect(action: ProximityEngine.Action) {
+        if (!Settings.useShizuku.value) return
+        val target = Settings.normalizeMac(Settings.audioMac.value)
+            ?: Settings.normalizeMac(Settings.mac.value) ?: return
+        val far = action == ProximityEngine.Action.FAR
+        ShizukuBridge.run(this, if (far) ShizukuBridge.Op.DISCONNECT else ShizukuBridge.Op.CONNECT, target) {
+            lastAction = (if (far) "Déconnexion : " else "Reconnexion : ") + it
+        }
     }
 
     private fun sendBroadcast(action: ProximityEngine.Action) {

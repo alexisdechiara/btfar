@@ -1,0 +1,92 @@
+package com.alexis.btfar
+
+import android.content.ComponentName
+import android.content.Context
+import android.os.IBinder
+import android.content.ServiceConnection
+import android.content.pm.PackageManager
+import android.os.Handler
+import android.os.Looper
+import rikka.shizuku.Shizuku
+
+/** App-side client: binds the shell-privileged [HeadsetControlService] through Shizuku. */
+object ShizukuBridge {
+    enum class Status { NOT_INSTALLED, NOT_RUNNING, NO_PERMISSION, READY }
+    enum class Op { DISCONNECT, CONNECT }
+
+    private const val PERMISSION_REQUEST = 4242
+    private const val SHIZUKU_PACKAGE = "moe.shizuku.privileged.api"
+
+    private val main = Handler(Looper.getMainLooper())
+    private var control: IHeadsetControl? = null
+    private var binding = false
+    private var pending: (() -> Unit)? = null
+
+    private val connection = object : ServiceConnection {
+        override fun onServiceConnected(name: ComponentName, service: IBinder) {
+            control = IHeadsetControl.Stub.asInterface(service)
+            binding = false
+            pending?.invoke()
+            pending = null
+        }
+
+        override fun onServiceDisconnected(name: ComponentName) {
+            control = null
+            binding = false
+        }
+    }
+
+    fun status(context: Context): Status {
+        val running = try { Shizuku.pingBinder() } catch (_: Throwable) { false }
+        if (!running) {
+            val installed = try {
+                context.packageManager.getPackageInfo(SHIZUKU_PACKAGE, 0); true
+            } catch (_: PackageManager.NameNotFoundException) { false }
+            return if (installed) Status.NOT_RUNNING else Status.NOT_INSTALLED
+        }
+        return if (Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED) Status.READY else Status.NO_PERMISSION
+    }
+
+    fun requestPermission() {
+        try { Shizuku.requestPermission(PERMISSION_REQUEST) } catch (_: Throwable) {}
+    }
+
+    /** Runs [op] on the headset [mac]; [onResult] is called on the main thread. */
+    fun run(context: Context, op: Op, mac: String, onResult: (String) -> Unit) {
+        if (status(context) != Status.READY) {
+            onResult("Shizuku indisponible")
+            return
+        }
+        val c = control
+        if (c != null && c.asBinder().pingBinder()) {
+            exec(c, op, mac, onResult)
+            return
+        }
+        pending = { control?.let { exec(it, op, mac, onResult) } }
+        if (!binding) {
+            binding = true
+            val args = Shizuku.UserServiceArgs(ComponentName(context.packageName, HeadsetControlService::class.java.name))
+                .processNameSuffix("headset")
+                .daemon(false)
+                .version(1)
+            try {
+                Shizuku.bindUserService(args, connection)
+            } catch (e: Throwable) {
+                binding = false
+                onResult("liaison Shizuku impossible : ${e.message}")
+            }
+        }
+    }
+
+    private fun exec(c: IHeadsetControl, op: Op, mac: String, onResult: (String) -> Unit) {
+        // Binder call into another process: keep it off the main thread
+        Thread {
+            val r = try {
+                if (op == Op.DISCONNECT) c.disconnect(mac) else c.connect(mac)
+            } catch (t: Throwable) {
+                "erreur : ${t.message}"
+            }
+            main.post { onResult(r) }
+        }.start()
+    }
+}

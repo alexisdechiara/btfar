@@ -16,10 +16,15 @@ object Settings {
     private val _mac = MutableStateFlow("")
     private val _threshold = MutableStateFlow(DEFAULT_THRESHOLD_DBM)
     private val _enabled = MutableStateFlow(false)
+    private val _audioMac = MutableStateFlow("")
+    private val _useShizuku = MutableStateFlow(false)
 
     val mac: StateFlow<String> = _mac
     val thresholdDbm: StateFlow<Int> = _threshold
     val enabled: StateFlow<Boolean> = _enabled
+    /** Classic Bluetooth address to disconnect; empty = same as [mac]. */
+    val audioMac: StateFlow<String> = _audioMac
+    val useShizuku: StateFlow<Boolean> = _useShizuku
 
     fun init(context: Context) {
         if (::prefs.isInitialized) return
@@ -27,6 +32,8 @@ object Settings {
         _mac.value = prefs.getString("mac", "") ?: ""
         _threshold.value = prefs.getInt("threshold", DEFAULT_THRESHOLD_DBM)
         _enabled.value = prefs.getBoolean("enabled", false)
+        _audioMac.value = prefs.getString("audioMac", "") ?: ""
+        _useShizuku.value = prefs.getBoolean("useShizuku", false)
     }
 
     fun setMac(value: String) {
@@ -43,6 +50,16 @@ object Settings {
     fun setEnabled(value: Boolean) {
         _enabled.value = value
         prefs.edit().putBoolean("enabled", value).apply()
+    }
+
+    fun setAudioMac(value: String) {
+        _audioMac.value = value
+        prefs.edit().putString("audioMac", value).apply()
+    }
+
+    fun setUseShizuku(value: Boolean) {
+        _useShizuku.value = value
+        prefs.edit().putBoolean("useShizuku", value).apply()
     }
 
     private val macRegex = Regex("^([0-9A-F]{2}:){5}[0-9A-F]{2}$")

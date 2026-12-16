@@ -12,6 +12,7 @@ object MonitorState {
         val lost: Boolean = false,
         val state: ProximityEngine.State = ProximityEngine.State.UNKNOWN,
         val error: String? = null,
+        val lastAction: String? = null,
     )
 
     private val _snapshot = MutableStateFlow(Snapshot())
