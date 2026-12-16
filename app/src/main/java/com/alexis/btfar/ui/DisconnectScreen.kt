@@ -30,7 +30,7 @@ fun DisconnectScreen(actions: AppActions) {
     val method by Settings.method.collectAsStateWithLifecycle()
     val format = rememberLevelFormat()
     LaunchedEffect(tick, devices.size) { ctx.matchPairedDevices() }
-    val shizukuReady = ShizukuBridge.status(ctx) == ShizukuBridge.Status.READY
+    val shizukuReady = rememberShizukuStatus() == ShizukuBridge.Status.READY
 
     AppScreen("Déconnexion") {
         item { MethodStatus(method, shizukuReady) }

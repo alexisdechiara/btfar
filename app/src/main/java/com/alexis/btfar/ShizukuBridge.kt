@@ -7,6 +7,9 @@ import android.content.ServiceConnection
 import android.content.pm.PackageManager
 import android.os.Handler
 import android.os.Looper
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.update
 import rikka.shizuku.Shizuku
 
 /** App-side client: binds the shell-privileged [HeadsetControlService] through Shizuku. */
@@ -22,6 +25,16 @@ object ShizukuBridge {
     private var binding = false
     /** Commands received while binding: several devices can leave or return at the same time. */
     private val pending = mutableListOf<(IHeadsetControl) -> Unit>()
+
+    private val _changes = MutableStateFlow(0)
+    /** Increments when Shizuku starts, stops or answers a permission request, to re-read [status]. */
+    val changes: StateFlow<Int> = _changes
+
+    init {
+        Shizuku.addBinderReceivedListenerSticky { _changes.update { it + 1 } }
+        Shizuku.addBinderDeadListener { _changes.update { it + 1 } }
+        Shizuku.addRequestPermissionResultListener { _, _ -> _changes.update { it + 1 } }
+    }
 
     private val connection = object : ServiceConnection {
         override fun onServiceConnected(name: ComponentName, service: IBinder) {

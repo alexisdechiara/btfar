@@ -18,6 +18,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -28,6 +29,7 @@ import com.alexis.btfar.DeviceNames
 import com.alexis.btfar.R
 import com.alexis.btfar.RangeUnit
 import com.alexis.btfar.Settings
+import com.alexis.btfar.ShizukuBridge
 import com.alexis.btfar.formatLevel
 
 val requiredPermissions = arrayOf(
@@ -130,6 +132,15 @@ fun rememberResumeTick(): Int {
         onDispose { owner.lifecycle.removeObserver(observer) }
     }
     return tick
+}
+
+/** Shizuku status, kept up to date while on screen: it can change without the app leaving it. */
+@Composable
+fun rememberShizukuStatus(): ShizukuBridge.Status {
+    val ctx = LocalContext.current
+    val tick = rememberResumeTick()
+    val change by ShizukuBridge.changes.collectAsStateWithLifecycle()
+    return remember(tick, change) { ShizukuBridge.status(ctx) }
 }
 
 /** How to write a signal level, following the unit and the kind of place chosen by the user. */

@@ -119,7 +119,7 @@ fun AddDeviceContent(found: List<FoundDevice>, bonded: List<Pair<String, String>
     val known = devices.map { it.ble }.toSet()
     fun paired(d: FoundDevice) = bonded.firstOrNull { it.first == d.address } ?: DeviceNames.match(d.name, bonded)
     val (mine, others) = found.filter { it.address !in known }.partition { paired(it) != null }
-    val (named, unnamed) = others.partition { it.name != null && !it.rotating }
+    val (named, unnamed) = others.partition { !it.name.isNullOrBlank() && !it.rotating }
 
     Footnote("Allume l'appareil et garde-le près du téléphone. Seuls ceux qui émettent en Bluetooth LE peuvent être mesurés.")
     LinearWavyProgressIndicator(Modifier.fillMaxWidth().padding(horizontal = 12.dp))

@@ -84,7 +84,7 @@ private fun StepButton(text: String, onClick: () -> Unit) =
 fun ShizukuGuide() {
     val ctx = LocalContext.current
     rememberResumeTick() // recomposes on resume, so the checks below are re-read
-    val status = ShizukuBridge.status(ctx)
+    val status = rememberShizukuStatus()
     val installed = status != ShizukuBridge.Status.NOT_INSTALLED
     val running = status == ShizukuBridge.Status.NO_PERMISSION || status == ShizukuBridge.Status.READY
     val devOptions = running || ctx.globalFlag(AndroidSettings.Global.DEVELOPMENT_SETTINGS_ENABLED)
