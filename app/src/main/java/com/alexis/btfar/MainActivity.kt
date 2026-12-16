@@ -225,6 +225,31 @@ private fun Screen() {
             },
             style = MaterialTheme.typography.bodySmall,
         )
+        if (method == Settings.METHOD_SHIZUKU && shizuku == ShizukuBridge.Status.NOT_INSTALLED) {
+            OutlinedButton(
+                onClick = {
+                    // Opens the Play Store app if present, else the web page; the user confirms the install
+                    val store = Intent(Intent.ACTION_VIEW, Uri.parse("market://details?id=moe.shizuku.privileged.api"))
+                    try {
+                        ctx.startActivity(store)
+                    } catch (_: android.content.ActivityNotFoundException) {
+                        ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/RikkaApps/Shizuku/releases/latest")))
+                    }
+                },
+                Modifier.fillMaxWidth(),
+            ) { Text("Installer Shizuku") }
+        }
+        if (method == Settings.METHOD_SHIZUKU && shizuku == ShizukuBridge.Status.NOT_RUNNING) {
+            OutlinedButton(
+                onClick = {
+                    ctx.startActivity(
+                        ctx.packageManager.getLaunchIntentForPackage("moe.shizuku.privileged.api")
+                            ?: Intent(AndroidSettings.ACTION_SETTINGS),
+                    )
+                },
+                Modifier.fillMaxWidth(),
+            ) { Text("Ouvrir Shizuku pour le démarrer") }
+        }
         if (method == Settings.METHOD_SHIZUKU && shizuku == ShizukuBridge.Status.NO_PERMISSION) {
             OutlinedButton(onClick = { ShizukuBridge.requestPermission() }, Modifier.fillMaxWidth()) { Text("Autoriser dans Shizuku") }
         }
