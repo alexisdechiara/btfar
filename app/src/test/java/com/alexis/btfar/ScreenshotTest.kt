@@ -1,82 +1,178 @@
 package com.alexis.btfar
 
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.requiredSize
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
-import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.colorResource
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import com.alexis.btfar.ui.HeadsetTab
-import com.alexis.btfar.ui.HistoryTab
-import com.alexis.btfar.ui.LiveTab
-import com.alexis.btfar.ui.SettingsTab
+import com.alexis.btfar.ui.AddDeviceContent
+import com.alexis.btfar.ui.AdvancedScreen
+import com.alexis.btfar.ui.AnalyseScreen
+import com.alexis.btfar.ui.AppActions
+import com.alexis.btfar.ui.AppTheme
+import com.alexis.btfar.ui.DeviceScreen
+import com.alexis.btfar.ui.DisconnectScreen
+import com.alexis.btfar.ui.FoundDevice
+import com.alexis.btfar.ui.HistoryScreen
+import com.alexis.btfar.ui.SettingsScreen
+import com.alexis.btfar.ui.requiredPermissions
 import com.github.takahirom.roborazzi.captureRoboImage
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import kotlin.math.roundToInt
 import kotlin.math.sin
 
-/** Renders each tab with fake live data, to review the layout without a device. */
+/** Renders each screen with fake live data, to review the layout without a device. */
 @RunWith(AndroidJUnit4::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [34], qualifiers = "w411dp-h1500dp-night-xhdpi")
+@Config(sdk = [34], qualifiers = "fr-w411dp-h1500dp-night-xhdpi")
 class ScreenshotTest {
     @get:Rule val compose = createComposeRule()
 
+    private val headset = Device("C0:00:00:00:00:01", "LE_INZONE H9 II", "00:00:00:00:00:01", "INZONE H9 II")
+    private val watch = Device("C0:00:00:00:00:02", "Pixel Watch 3", "00:00:00:00:00:02", "Pixel Watch 3", reconnectWhenNear = false)
+
     @Before fun fakeState() {
-        val ctx = ApplicationProvider.getApplicationContext<android.content.Context>()
+        val ctx = ApplicationProvider.getApplicationContext<android.app.Application>()
+        shadowOf(ctx).grantPermissions(*requiredPermissions)
         Settings.init(ctx)
         EventLog.init(ctx)
-        Settings.setDevice("CD:01:21:E2:67:4F", "INZONE H9 II")
-        Settings.setAudioDevice("AC:80:0A:12:34:56", "INZONE H9 II")
+        Settings.devices.value.forEach { Settings.removeDevice(it.ble) }
+        Settings.addDevice(headset)
+        Settings.addDevice(watch)
+        Settings.setUnit(RangeUnit.METERS)
+        Settings.setMethod(Settings.METHOD_SHIZUKU)
         Settings.setEnabled(true)
+        publish(-66)
+        EventLog.clear()
+        EventLog.add("INZONE H9 II : loin (-88 dBm)")
+        EventLog.add("Déconnexion de INZONE H9 II (Shizuku) : OK")
+        EventLog.add("INZONE H9 II : de retour (-70 dBm)")
+        EventLog.add("Reconnexion de INZONE H9 II (Shizuku) : Shizuku indisponible")
+    }
+
+    private fun publish(level: Int, mode: MonitorState.Mode = MonitorState.Mode.SCANNING, problem: MonitorState.Problem? = null) {
         val points = (0 until 60).map { i ->
             val avg = (-70 + 12 * sin(i / 9.0)).roundToInt()
             MonitorState.Point(i * 1000L, avg + (i % 5) - 2, avg)
         }
-        MonitorState.publish(
-            MonitorState.Snapshot(
-                mode = MonitorState.Mode.SCANNING, lastRssi = -68, averageRssi = -66,
-                state = ProximityEngine.State.NEAR, headsetConnected = true, points = points,
-            ),
+        val live = MonitorState.DeviceSnapshot(
+            tracking = mode == MonitorState.Mode.SCANNING, lastRssi = level - 2, averageRssi = level,
+            connected = true, points = points,
         )
-        EventLog.add("FAR envoyé (-88 dBm)")
-        EventLog.add("Déconnexion (Shizuku) : OK")
-        EventLog.add("NEAR envoyé (-70 dBm)")
+        MonitorState.publish(MonitorState.Snapshot(mode, problem, mapOf(headset.ble to live, watch.ble to live)))
     }
 
-    private fun shoot(name: String, content: @Composable () -> Unit) {
+    /** [fontScale] follows the phone used for the tests. */
+    private fun shoot(name: String, dark: Boolean = true, fontScale: Float = 1.15f, content: @Composable () -> Unit) {
+        // The status shape turns forever: the clock is driven by hand, or the test would never settle
+        compose.mainClock.autoAdvance = false
         compose.setContent {
-            MaterialTheme(colorScheme = darkColorScheme()) {
-                Surface { Column(Modifier.padding(16.dp)) { content() } }
+            CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, fontScale)) {
+                AppTheme(dark) { content() }
             }
         }
+        compose.mainClock.advanceTimeBy(2_000)
         compose.onRoot().captureRoboImage("build/outputs/roborazzi/$name.png")
     }
 
-    @Test fun live() = shoot("1-live") { LiveTab(onToggle = {}) }
-
-    @Test fun headsetShizuku() {
-        Settings.setMethod(Settings.METHOD_SHIZUKU)
-        shoot("2-headset-shizuku") { HeadsetTab(requestPermissions = {}) }
+    private fun tab(tab: Tab, content: @Composable () -> Unit): @Composable () -> Unit = {
+        Column {
+            Box(Modifier.weight(1f)) { content() }
+            AppNavigationBar(tab) {}
+        }
     }
 
-    @Test fun headsetMacroDroid() {
+    @Test fun analyse() = shoot("1-analyse", content = tab(Tab.ANALYSE) { AnalyseScreen(AppActions()) })
+
+    @Test fun analyseFarLight() {
+        publish(-91)
+        shoot("2-analyse-loin-clair", dark = false, content = tab(Tab.ANALYSE) { AnalyseScreen(AppActions()) })
+    }
+
+    @Test fun analyseBluetoothOff() {
+        publish(-91, MonitorState.Mode.ERROR, MonitorState.Problem.BLUETOOTH_OFF)
+        shoot("3-analyse-bluetooth-coupe", content = tab(Tab.ANALYSE) { AnalyseScreen(AppActions()) })
+    }
+
+    @Test fun analyseEmpty() {
+        Settings.devices.value.forEach { Settings.removeDevice(it.ble) }
+        EventLog.clear()
+        shoot("4-analyse-vide", content = tab(Tab.ANALYSE) { AnalyseScreen(AppActions()) })
+    }
+
+    @Test fun disconnectShizuku() = shoot("5-deconnexion-shizuku", content = tab(Tab.DISCONNECT) { DisconnectScreen(AppActions()) })
+
+    @Test fun disconnectMacroDroid() {
         Settings.setMethod(Settings.METHOD_MACRODROID)
-        shoot("3-headset-macrodroid") { HeadsetTab(requestPermissions = {}) }
+        shoot("6-deconnexion-macrodroid", content = tab(Tab.DISCONNECT) { DisconnectScreen(AppActions()) })
     }
 
-    @Test fun history() = shoot("4-history") { HistoryTab() }
+    @Test fun device() = shoot("7-appareil") { DeviceScreen(headset, {}) }
 
-    @Test fun settings() = shoot("5-settings") { SettingsTab(requestPermissions = {}) }
+    @Test fun deviceDbmLight() {
+        Settings.setUnit(RangeUnit.DBM)
+        shoot("8-appareil-dbm-clair", dark = false) { DeviceScreen(headset, {}) }
+    }
+
+    @Test fun settings() = shoot("9-reglages", content = tab(Tab.SETTINGS) { SettingsScreen(AppActions()) })
+
+    @Test fun settingsLargeFont() = shoot("10-reglages-texte-200", fontScale = 2f, content = tab(Tab.SETTINGS) { SettingsScreen(AppActions()) })
+
+    @Test fun advanced() = shoot("11-reactivite") { AdvancedScreen {} }
+
+    @Test fun history() = shoot("12-historique") { HistoryScreen {} }
+
+    @Test fun addDevice() = shoot("13-ajout") {
+        Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceContainer).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            AddDeviceContent(
+                listOf(
+                    FoundDevice("C0:00:00:00:00:03", "LE_Enceinte", -61, 0, false),
+                    FoundDevice("C0:00:00:00:00:04", "Clavier du voisin", -88, 0, false),
+                    FoundDevice("40:00:00:00:00:05", null, -70, 0, true),
+                ),
+                listOf("00:00:00:00:00:03" to "Enceinte"),
+            ) {}
+        }
+    }
+
+    @Test fun icon() = shoot("14-icone") {
+        Row(Modifier.background(MaterialTheme.colorScheme.surface).padding(24.dp), horizontalArrangement = Arrangement.spacedBy(24.dp), verticalAlignment = Alignment.CenterVertically) {
+            // Launchers show the inner 72 of the 108 units
+            Box(Modifier.size(96.dp).clip(CircleShape).background(colorResource(R.color.ic_launcher_background)), contentAlignment = Alignment.Center) {
+                Image(painterResource(R.drawable.ic_launcher_foreground), null, Modifier.requiredSize(144.dp))
+            }
+            Box(Modifier.size(96.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primaryContainer), contentAlignment = Alignment.Center) {
+                Icon(painterResource(R.drawable.ic_launcher_monochrome), null, Modifier.requiredSize(144.dp), tint = MaterialTheme.colorScheme.onPrimaryContainer)
+            }
+            Icon(painterResource(R.drawable.ic_stat_portee), null, Modifier.size(24.dp), tint = MaterialTheme.colorScheme.onSurface)
+        }
+    }
 }

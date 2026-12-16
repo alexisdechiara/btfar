@@ -5,7 +5,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import java.io.File
 
-/** Short persisted history of what BT Far did (FAR/NEAR, disconnections, pauses), newest first. */
+/** Short persisted history of what the app did (departures, returns, disconnections, pauses), newest first. */
 object EventLog {
     data class Entry(val time: Long, val text: String)
 

@@ -5,6 +5,7 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
+import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothManager
 import android.bluetooth.le.BluetoothLeScanner
 import android.bluetooth.le.ScanCallback
@@ -31,42 +32,50 @@ import java.text.DateFormat
 import java.util.Date
 
 /*
- * Foreground service: low-latency BLE scan filtered on the headset address, driving the
- * [ProximityEngine]. Everything runs on the main thread (scan callbacks and the tick loop), so
- * no locking is needed. Settings are re-read on every tick, so changes apply live.
+ * Foreground service: one low-latency BLE scan filtered on the monitored addresses, feeding one
+ * [ProximityEngine] per device. Everything runs on the main thread (scan callbacks and the tick
+ * loop), so no locking is needed. Settings are re-read on every tick, so changes apply live.
  *
- * To save battery the scan only runs while it is useful: not during a pause, and, with
- * "only when connected", only while the headset is connected to the phone, or while BT Far
- * itself disconnected it and waits for NEAR to reconnect it.
+ * To save battery a device is only scanned while it is useful: not during a pause, and, with
+ * "only when connected", only while it is connected to the phone, or while it left because of us
+ * and its return is awaited.
  */
 class BleScanService : Service() {
+    /** Live measurements of one device, kept while the service runs. */
+    private class Tracker(var engine: ProximityEngine) {
+        var tracking = false
+        var lastRssi: Int? = null
+        var lastRssiAt = 0L
+        /** The disconnection takes a moment to show: only a reconnection seen after it counts. */
+        var sawDisconnected = false
+        val points = ArrayDeque<MonitorState.Point>()
+    }
+
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var loop: Job? = null
 
-    private var engine = ProximityEngine(startedAt = SystemClock.elapsedRealtime())
+    private val trackers = mutableMapOf<String, Tracker>()
     private var scanner: BluetoothLeScanner? = null
-    private var scanningMac: String? = null
+    private var scanned: Set<String> = emptySet()
     private var lastStartAttempt = -10_000L
-    private var lastRssi: Int? = null
-    private var lastRssiAt = 0L
-    private var scanError: String? = null
+    private var problem: MonitorState.Problem? = null
     private var watcher: ConnectionWatcher? = null
-    private val points = ArrayDeque<MonitorState.Point>()
     private var lastNotificationKey = ""
     private var shizukuWarningShown = false
 
     private val callback = object : ScanCallback() {
         override fun onScanResult(callbackType: Int, result: ScanResult) {
             val now = SystemClock.elapsedRealtime()
-            lastRssi = result.rssi
-            lastRssiAt = now
-            engine.onSample(result.rssi, now)
+            val tracker = trackers[result.device.address] ?: return
+            tracker.lastRssi = result.rssi
+            tracker.lastRssiAt = now
+            tracker.engine.onSample(result.rssi, now)
         }
 
         override fun onScanFailed(errorCode: Int) {
-            scanError = "Scan BLE refusé (code $errorCode)"
+            problem = MonitorState.Problem.SCAN_FAILED
             // Forces a retry (rate limited) from the tick loop
-            scanningMac = null
+            scanned = emptySet()
             scanner = null
         }
     }
@@ -92,9 +101,11 @@ class BleScanService : Service() {
         }
         createChannels()
         ServiceCompat.startForeground(
-            this, NOTIFICATION_ID, buildNotification("Démarrage…", paused = false),
+            this, NOTIFICATION_ID, buildNotification("Surveillance", "Démarrage…", paused = false),
             ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE,
         )
+        // This replaced whatever was shown: the next tick must write the real state again
+        lastNotificationKey = ""
         if (loop == null) loop = scope.launch { runLoop() }
         return START_STICKY
     }
@@ -110,94 +121,123 @@ class BleScanService : Service() {
     }
 
     private fun tick(now: Long): MonitorState.Mode {
-        engine.config = Settings.engineConfig()
-        val mac = Settings.normalizeMac(Settings.mac.value)
+        val devices = Settings.devices.value.filter { it.enabled }
+        trackers.keys.retainAll(devices.map { it.ble }.toSet())
         val adapter = adapter()
-
         if (watcher == null && adapter != null) watcher = ConnectionWatcher(this, adapter).also { it.start() }
-        val connected = Settings.targetAudioMac()?.let { watcher?.isConnected(it) }
-        // The headset is back (reconnected by NEAR or by hand): nothing to wait for anymore
-        if (connected == true && engine.state != ProximityEngine.State.FAR && Settings.awaitingReconnect.value) {
-            Settings.setAwaitingReconnect(false)
-        }
 
         val pausedUntil = Settings.pausedUntil.value
         val paused = pausedUntil > System.currentTimeMillis()
         if (!paused && pausedUntil != 0L) Settings.setPausedUntil(0)
-        val waitHeadset = Settings.onlyWhenConnected.value && connected == false && !Settings.awaitingReconnect.value
+
+        val connected = devices.associate { it.ble to watcher?.isConnected(it.target) }
+        val wanted = devices.filter { d ->
+            val tracker = trackers.getOrPut(d.ble) { Tracker(newEngine(d, now)) }
+            val awaiting = stillAwaiting(d, tracker, connected[d.ble])
+            !Settings.onlyWhenConnected.value || connected[d.ble] != false || awaiting
+        }
 
         val mode = when {
             paused -> MonitorState.Mode.PAUSED
-            waitHeadset -> MonitorState.Mode.WAITING_HEADSET
-            else -> if (ensureScanning(mac, adapter, now)) MonitorState.Mode.SCANNING else MonitorState.Mode.ERROR
+            devices.isNotEmpty() && wanted.isEmpty() -> MonitorState.Mode.WAITING_DEVICE
+            else -> if (ensureScanning(wanted, adapter, now)) MonitorState.Mode.SCANNING else MonitorState.Mode.ERROR
         }
         if (mode != MonitorState.Mode.SCANNING) stopScan()
 
-        // Without a running scan, silence means nothing: the engine only ticks while scanning
-        if (mode == MonitorState.Mode.SCANNING) {
-            engine.tick(now, Settings.thresholdDbm.value)?.let { Actions.fire(this, it, engine.average()) }
+        val snapshots = devices.associate { d ->
+            val t = trackers.getValue(d.ble)
+            t.tracking = d.ble in scanned
+            // Without a running scan, silence means nothing: the engine only ticks while scanning
+            if (t.tracking) {
+                t.engine.config = Settings.engineConfig(d)
+                t.engine.tick(now, d.farDbm)?.let { action ->
+                    t.sawDisconnected = false
+                    Actions.fire(this, d, action, t.engine.average())
+                }
+            }
+            d.ble to snapshot(t, connected[d.ble], now)
         }
-
-        val fresh = now - lastRssiAt < 1_500
-        points.addLast(MonitorState.Point(now, if (fresh) lastRssi else null, if (mode == MonitorState.Mode.SCANNING && !engine.isLost(now)) engine.average() else null))
-        while (points.isNotEmpty() && now - points.first().time > HISTORY_MS) points.removeFirst()
-
-        val snapshot = MonitorState.Snapshot(
-            mode = mode,
-            lastRssi = lastRssi,
-            averageRssi = engine.average(),
-            lost = engine.isLost(now),
-            state = engine.state,
-            error = if (mode == MonitorState.Mode.ERROR) scanError ?: "Démarrage du scan…" else null,
-            headsetConnected = connected,
-            points = points.toList(),
-        )
+        val snapshot = MonitorState.Snapshot(mode, if (mode == MonitorState.Mode.ERROR) problem else null, snapshots)
         MonitorState.publish(snapshot)
-        updateNotification(snapshot, pausedUntil)
+        updateNotification(snapshot, devices, pausedUntil)
         checkShizuku()
         return mode
     }
 
-    /** Returns true when a scan is running for [mac]. */
-    private fun ensureScanning(mac: String?, adapter: android.bluetooth.BluetoothAdapter?, now: Long): Boolean {
-        if (mac == null) {
-            scanError = "Aucun casque choisi"
+    private fun snapshot(t: Tracker, connected: Boolean?, now: Long): MonitorState.DeviceSnapshot {
+        val lost = t.engine.isLost(now)
+        val average = t.engine.average()
+        val raw = t.lastRssi.takeIf { now - t.lastRssiAt < 1_500 }
+        t.points.addLast(MonitorState.Point(now, raw, average.takeIf { t.tracking && !lost }))
+        while (t.points.isNotEmpty() && now - t.points.first().time > HISTORY_MS) t.points.removeFirst()
+        return MonitorState.DeviceSnapshot(
+            tracking = t.tracking, lastRssi = t.lastRssi, averageRssi = average, lost = lost,
+            state = t.engine.state, connected = connected, points = t.points.toList(),
+        )
+    }
+
+    /** Stops waiting once the device is back for good (reconnected by us or by hand). */
+    private fun stillAwaiting(d: Device, t: Tracker, connected: Boolean?): Boolean {
+        if (!d.awaitingReturn) return false
+        if (connected == false) t.sawDisconnected = true
+        if (connected == true && t.sawDisconnected && t.engine.state != ProximityEngine.State.FAR) {
+            t.sawDisconnected = false
+            Settings.updateDevice(d.ble) { it.copy(awaitingReturn = false) }
+            return false
+        }
+        return true
+    }
+
+    /** Stays FAR for a device that left because of us, so that its return can be detected. */
+    private fun newEngine(d: Device, now: Long) = ProximityEngine(
+        startedAt = now,
+        config = Settings.engineConfig(d),
+        initialState = if (d.awaitingReturn) ProximityEngine.State.FAR else ProximityEngine.State.UNKNOWN,
+    )
+
+    /** Returns true when a scan covering at least one of [devices] is running. */
+    private fun ensureScanning(devices: List<Device>, adapter: BluetoothAdapter?, now: Long): Boolean {
+        if (devices.isEmpty()) {
+            problem = MonitorState.Problem.NO_DEVICE
             return false
         }
         if (adapter == null || !adapter.isEnabled) {
-            scanError = "Bluetooth désactivé"
+            problem = MonitorState.Problem.BLUETOOTH_OFF
             return false
         }
-        if (scanner != null && scanningMac == mac) return true
-        // Android allows only 5 scan starts per 30 s: never retry faster than every 5 s
-        if (now - lastStartAttempt < 5_000) return false
+        val addresses = devices.map { it.ble }.toSet()
+        if (scanner != null && scanned == addresses) return true
+        // Android allows only 5 scan starts per 30 s: never restart faster than every 5 s. Until
+        // then the current scan, if any, goes on for the devices it already covers.
+        if (now - lastStartAttempt < 5_000) return scanner != null
         lastStartAttempt = now
 
+        val alreadyScanned = if (scanner != null) scanned else emptySet()
         stopScan()
-        // Fresh measurements; stay FAR if BT Far disconnected the headset, so NEAR can reconnect it
-        engine = ProximityEngine(
-            startedAt = now,
-            config = Settings.engineConfig(),
-            initialState = if (Settings.awaitingReconnect.value) ProximityEngine.State.FAR else ProximityEngine.State.UNKNOWN,
-        )
-        lastRssi = null
-        val filters = listOf(ScanFilter.Builder().setDeviceAddress(mac).build())
+        // Fresh measurements for the devices that were not being scanned
+        devices.filter { it.ble !in alreadyScanned }.forEach { d ->
+            trackers[d.ble]?.let {
+                it.engine = newEngine(d, now)
+                it.lastRssi = null
+            }
+        }
+        val filters = addresses.map { ScanFilter.Builder().setDeviceAddress(it).build() }
         val settings = ScanSettings.Builder()
             .setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY)
             .setCallbackType(ScanSettings.CALLBACK_TYPE_ALL_MATCHES)
             .build()
         return try {
             val s = adapter.bluetoothLeScanner ?: run {
-                scanError = "Scanner BLE indisponible"
+                problem = MonitorState.Problem.SCAN_FAILED
                 return false
             }
             s.startScan(filters, settings, callback)
             scanner = s
-            scanningMac = mac
-            scanError = null
+            scanned = addresses
+            problem = null
             true
         } catch (_: SecurityException) {
-            scanError = "Permission Bluetooth manquante"
+            problem = MonitorState.Problem.NO_PERMISSION
             false
         }
     }
@@ -209,12 +249,12 @@ class BleScanService : Service() {
         } catch (_: IllegalStateException) {
         }
         scanner = null
-        scanningMac = null
+        scanned = emptySet()
     }
 
     private fun createChannels() {
         val nm = getSystemService(NotificationManager::class.java)
-        nm.createNotificationChannel(NotificationChannel(CHANNEL_ID, "Surveillance du casque", NotificationManager.IMPORTANCE_LOW))
+        nm.createNotificationChannel(NotificationChannel(CHANNEL_ID, "Surveillance", NotificationManager.IMPORTANCE_LOW))
         nm.createNotificationChannel(NotificationChannel(ALERT_CHANNEL_ID, "Alertes", NotificationManager.IMPORTANCE_DEFAULT))
     }
 
@@ -228,10 +268,10 @@ class BleScanService : Service() {
         PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
     )
 
-    private fun buildNotification(text: String, paused: Boolean): Notification =
+    private fun buildNotification(title: String, text: String, paused: Boolean): Notification =
         NotificationCompat.Builder(this, CHANNEL_ID)
-            .setSmallIcon(android.R.drawable.stat_sys_data_bluetooth)
-            .setContentTitle("BT Far")
+            .setSmallIcon(R.drawable.ic_stat_portee)
+            .setContentTitle(title)
             .setContentText(text)
             .setContentIntent(openAppPending())
             .setOnlyAlertOnce(true)
@@ -244,18 +284,34 @@ class BleScanService : Service() {
             }
             .build()
 
-    private fun updateNotification(s: MonitorState.Snapshot, pausedUntil: Long) {
-        val text = when (s.mode) {
-            MonitorState.Mode.PAUSED -> "En pause jusqu'à ${DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(pausedUntil))}"
-            MonitorState.Mode.WAITING_HEADSET -> "En attente de la connexion du casque"
-            MonitorState.Mode.ERROR -> s.error ?: "Erreur"
-            else -> if (s.lost) "Casque hors de portée · ${s.state}" else "RSSI moyen ${s.averageRssi ?: "—"} dBm · ${s.state}"
+    private fun updateNotification(s: MonitorState.Snapshot, devices: List<Device>, pausedUntil: Long) {
+        val unit = RangeUnit.entries.firstOrNull { it.name == Settings.unit.value } ?: RangeUnit.METERS
+        fun level(d: Device): String {
+            val snap = s.of(d)
+            return when {
+                !snap.tracking -> "déconnecté"
+                else -> snap.level?.let { d.formatLevel(it, unit, Settings.exponentX10.value) } ?: "hors de portée"
+            }
         }
-        val key = "$text|${s.mode}"
+        val (title, text) = when (s.mode) {
+            MonitorState.Mode.PAUSED ->
+                "Surveillance en pause" to "Reprise à ${DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(pausedUntil))}"
+            MonitorState.Mode.WAITING_DEVICE -> "En attente de connexion" to devices.joinToString { it.displayName }
+            MonitorState.Mode.ERROR -> "Surveillance interrompue" to when (s.problem) {
+                MonitorState.Problem.NO_DEVICE -> "Aucun appareil à surveiller"
+                MonitorState.Problem.BLUETOOTH_OFF -> "Le Bluetooth est désactivé"
+                MonitorState.Problem.NO_PERMISSION -> "L'autorisation Bluetooth manque"
+                MonitorState.Problem.SCAN_FAILED -> "Android a refusé le scan, nouvel essai dans un instant"
+                null -> "Démarrage…"
+            }
+            else -> if (devices.size == 1) devices[0].displayName to level(devices[0])
+            else "${devices.size} appareils surveillés" to devices.joinToString(" · ") { "${it.displayName} ${level(it)}" }
+        }
+        val key = "$title|$text|${s.mode}"
         if (key == lastNotificationKey) return
         lastNotificationKey = key
         getSystemService(NotificationManager::class.java)
-            .notify(NOTIFICATION_ID, buildNotification(text, s.mode == MonitorState.Mode.PAUSED))
+            .notify(NOTIFICATION_ID, buildNotification(title, text, s.mode == MonitorState.Mode.PAUSED))
     }
 
     /** Shizuku stops at every reboot: warn once instead of failing silently at the next FAR. */
@@ -275,7 +331,7 @@ class BleScanService : Service() {
             NotificationCompat.Builder(this, ALERT_CHANNEL_ID)
                 .setSmallIcon(android.R.drawable.stat_sys_warning)
                 .setContentTitle("Shizuku n'est pas prêt")
-                .setContentText("Le casque ne pourra pas être déconnecté. Touchez pour suivre le guide.")
+                .setContentText("La déconnexion automatique ne marchera pas. Touche pour suivre le guide.")
                 .setContentIntent(openAppPending())
                 .setAutoCancel(true)
                 .build(),
@@ -306,7 +362,11 @@ class BleScanService : Service() {
 
         fun stop(context: Context) = context.stopService(Intent(context, BleScanService::class.java))
 
-        fun resume(context: Context) =
-            context.startService(Intent(context, BleScanService::class.java).setAction(ACTION_RESUME))
+        fun pause(context: Context) = send(context, ACTION_PAUSE)
+
+        fun resume(context: Context) = send(context, ACTION_RESUME)
+
+        private fun send(context: Context, action: String) =
+            context.startService(Intent(context, BleScanService::class.java).setAction(action))
     }
 }

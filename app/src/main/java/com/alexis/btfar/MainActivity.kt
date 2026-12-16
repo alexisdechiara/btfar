@@ -1,46 +1,59 @@
 package com.alexis.btfar
 
 import android.Manifest
+import android.content.Intent
+import android.net.Uri
 import android.os.Bundle
+import android.os.SystemClock
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Build
-import androidx.compose.material.icons.automirrored.filled.List
-import androidx.compose.material.icons.filled.LocationOn
-import androidx.compose.material.icons.filled.Settings as SettingsIcon
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Text
-import androidx.compose.material3.dynamicDarkColorScheme
-import androidx.compose.material3.dynamicLightColorScheme
+import androidx.compose.material3.ShortNavigationBar
+import androidx.compose.material3.ShortNavigationBarItem
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.unit.dp
-import com.alexis.btfar.ui.HeadsetTab
-import com.alexis.btfar.ui.HistoryTab
-import com.alexis.btfar.ui.LiveTab
-import com.alexis.btfar.ui.SettingsTab
+import androidx.compose.ui.res.painterResource
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.alexis.btfar.ui.AddDeviceSheet
+import com.alexis.btfar.ui.AdvancedScreen
+import com.alexis.btfar.ui.AnalyseScreen
+import com.alexis.btfar.ui.AppActions
+import com.alexis.btfar.ui.AppTheme
+import com.alexis.btfar.ui.DeviceScreen
+import com.alexis.btfar.ui.DisconnectScreen
+import com.alexis.btfar.ui.HistoryScreen
+import com.alexis.btfar.ui.OneLineText
+import com.alexis.btfar.ui.SettingsScreen
+import com.alexis.btfar.ui.hasBluetoothPermissions
 import com.alexis.btfar.ui.hasPermission
+import com.alexis.btfar.ui.matchPairedDevices
 import com.alexis.btfar.ui.missingPermissions
 import com.alexis.btfar.ui.requiredPermissions
 
@@ -48,74 +61,127 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
-        setContent {
-            val ctx = LocalContext.current
-            val dark = isSystemInDarkTheme()
-            MaterialTheme(colorScheme = if (dark) dynamicDarkColorScheme(ctx) else dynamicLightColorScheme(ctx)) {
-                Screen()
-            }
-        }
+        setContent { AppTheme { PorteeApp() } }
     }
 }
 
-private enum class Tab(val label: String, val icon: ImageVector) {
-    LIVE("En direct", Icons.Filled.LocationOn),
-    HEADSET("Casque", Icons.Filled.Build),
-    HISTORY("Historique", Icons.AutoMirrored.Filled.List),
-    SETTINGS("Réglages", Icons.Filled.SettingsIcon),
+enum class Tab(val label: String, val icon: Int, val selectedIcon: Int) {
+    ANALYSE("Analyse", R.drawable.ic_sensors, R.drawable.ic_sensors_filled),
+    DISCONNECT("Déconnexion", R.drawable.ic_link_off, R.drawable.ic_link_off_filled),
+    SETTINGS("Réglages", R.drawable.ic_settings, R.drawable.ic_settings_filled),
+}
+
+// Screens opened above a tab; the one of a device is identified by its BLE address
+private const val HISTORY = "history"
+private const val ADVANCED = "advanced"
+
+/** A permission dialog cannot be answered faster: Android refused to show it at all. */
+private const val NO_DIALOG_MS = 400
+
+@Composable
+fun AppNavigationBar(current: Tab, onSelect: (Tab) -> Unit) {
+    ShortNavigationBar {
+        Tab.entries.forEach { t ->
+            ShortNavigationBarItem(
+                selected = t == current,
+                onClick = { onSelect(t) },
+                icon = { Icon(painterResource(if (t == current) t.selectedIcon else t.icon), contentDescription = null) },
+                label = { OneLineText(t.label, LocalTextStyle.current) },
+            )
+        }
+    }
 }
 
 @Composable
-private fun Screen() {
+private fun PorteeApp() {
     val ctx = LocalContext.current
-    var tab by rememberSaveable { mutableIntStateOf(0) }
+    var tab by rememberSaveable { mutableStateOf(Tab.ANALYSE) }
+    var detail by rememberSaveable { mutableStateOf("") }
+    var adding by remember { mutableStateOf(false) }
+    var askedAt by remember { mutableLongStateOf(0L) }
+    val devices by Settings.devices.collectAsStateWithLifecycle()
 
     val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
-        // BLUETOOTH_SCAN is what the scan needs; notifications are optional for it
+        // After two refusals Android no longer shows the dialog: only its settings can help
+        if (!ctx.hasBluetoothPermissions() && SystemClock.elapsedRealtime() - askedAt < NO_DIALOG_MS) {
+            ctx.startActivity(Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${ctx.packageName}")))
+        }
         if (Settings.enabled.value) {
-            if (ctx.hasPermission(Manifest.permission.BLUETOOTH_SCAN)) BleScanService.start(ctx) else Settings.setEnabled(false)
+            if (ctx.hasBluetoothPermissions()) BleScanService.start(ctx) else Settings.setEnabled(false)
         }
     }
-    val requestPermissions = { permissionLauncher.launch(requiredPermissions) }
-
-    val onToggle: (Boolean) -> Unit = { on ->
-        Settings.setEnabled(on)
-        EventLog.add(if (on) "Surveillance activée" else "Surveillance coupée")
-        when {
-            !on -> BleScanService.stop(ctx)
-            ctx.missingPermissions().isNotEmpty() -> requestPermissions()
-            else -> BleScanService.start(ctx)
-        }
+    val requestPermissions = {
+        askedAt = SystemClock.elapsedRealtime()
+        permissionLauncher.launch(requiredPermissions)
     }
+    val actions = AppActions(
+        requestPermissions = requestPermissions,
+        setMonitoring = { on ->
+            Settings.setEnabled(on)
+            EventLog.add(if (on) "Surveillance activée" else "Surveillance arrêtée")
+            when {
+                !on -> BleScanService.stop(ctx)
+                ctx.missingPermissions().isNotEmpty() -> requestPermissions()
+                else -> BleScanService.start(ctx)
+            }
+        },
+        addDevice = { if (ctx.hasBluetoothPermissions()) adding = true else requestPermissions() },
+        openDevice = { detail = it },
+        openHistory = { detail = HISTORY },
+        openAdvanced = { detail = ADVANCED },
+    )
 
-    // Restores the service if the process was killed while the switch was on
+    // Restores the service if the process was killed while monitoring was on
     LaunchedEffect(Unit) {
+        ctx.matchPairedDevices()
         if (Settings.enabled.value && ctx.hasPermission(Manifest.permission.BLUETOOTH_SCAN)) BleScanService.start(ctx)
     }
 
-    Scaffold(
-        bottomBar = {
-            NavigationBar {
-                Tab.entries.forEachIndexed { i, t ->
-                    NavigationBarItem(
-                        selected = tab == i,
-                        onClick = { tab = i },
-                        icon = { Icon(t.icon, contentDescription = null) },
-                        label = { Text(t.label) },
-                    )
+    if (adding) AddDeviceSheet(onDismiss = { adding = false }) { device ->
+        adding = false
+        Settings.addDevice(device)
+        EventLog.add("${device.displayName} ajouté")
+        tab = Tab.DISCONNECT
+        detail = device.ble
+    }
+
+    BackHandler(enabled = detail.isEmpty() && tab != Tab.ANALYSE) { tab = Tab.ANALYSE }
+    BackHandler(enabled = detail.isNotEmpty()) { detail = "" }
+
+    val saved = rememberSaveableStateHolder()
+    val motion = MaterialTheme.motionScheme
+    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceContainer)) {
+        AnimatedContent(
+            targetState = detail.ifEmpty { tab.name },
+            modifier = Modifier.weight(1f),
+            transitionSpec = {
+                val tabs = Tab.entries.map { it.name }
+                val appear = fadeIn(motion.defaultEffectsSpec())
+                val vanish = fadeOut(motion.fastEffectsSpec())
+                when {
+                    initialState in tabs && targetState !in tabs ->
+                        (slideInHorizontally(motion.defaultSpatialSpec()) { it / 4 } + appear) togetherWith vanish
+                    initialState !in tabs && targetState in tabs ->
+                        appear togetherWith (slideOutHorizontally(motion.defaultSpatialSpec()) { it / 4 } + vanish)
+                    else -> appear togetherWith vanish
+                }
+            },
+            label = "screen",
+        ) { screen ->
+            saved.SaveableStateProvider(screen) {
+                val back = { detail = "" }
+                when (screen) {
+                    Tab.ANALYSE.name -> AnalyseScreen(actions)
+                    Tab.DISCONNECT.name -> DisconnectScreen(actions)
+                    Tab.SETTINGS.name -> SettingsScreen(actions)
+                    HISTORY -> HistoryScreen(back)
+                    ADVANCED -> AdvancedScreen(back)
+                    else -> devices.firstOrNull { it.ble == screen }?.let { DeviceScreen(it, back) }
                 }
             }
-        },
-    ) { padding ->
-        Column(
-            Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()).padding(16.dp),
-        ) {
-            when (Tab.entries[tab]) {
-                Tab.LIVE -> LiveTab(onToggle)
-                Tab.HEADSET -> HeadsetTab(requestPermissions)
-                Tab.HISTORY -> HistoryTab()
-                Tab.SETTINGS -> SettingsTab(requestPermissions)
-            }
+        }
+        AnimatedVisibility(detail.isEmpty(), enter = expandVertically(motion.defaultSpatialSpec()), exit = shrinkVertically(motion.defaultSpatialSpec())) {
+            AppNavigationBar(tab) { tab = it }
         }
     }
 }

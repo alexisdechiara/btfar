@@ -28,7 +28,7 @@ class ProximityEngine(
     private val startedAt: Long,
     /** Replaced live when the user changes the advanced settings. */
     var config: EngineConfig = EngineConfig(),
-    /** FAR when resuming after BT Far disconnected the headset, so that NEAR can still fire. */
+    /** FAR when resuming after the app disconnected the device, so that NEAR can still fire. */
     initialState: State = State.UNKNOWN,
 ) {
     enum class State { UNKNOWN, NEAR, FAR }

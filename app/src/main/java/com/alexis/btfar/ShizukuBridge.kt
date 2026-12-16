@@ -20,14 +20,16 @@ object ShizukuBridge {
     private val main = Handler(Looper.getMainLooper())
     private var control: IHeadsetControl? = null
     private var binding = false
-    private var pending: (() -> Unit)? = null
+    /** Commands received while binding: several devices can leave or return at the same time. */
+    private val pending = mutableListOf<(IHeadsetControl) -> Unit>()
 
     private val connection = object : ServiceConnection {
         override fun onServiceConnected(name: ComponentName, service: IBinder) {
-            control = IHeadsetControl.Stub.asInterface(service)
+            val c = IHeadsetControl.Stub.asInterface(service)
+            control = c
             binding = false
-            pending?.invoke()
-            pending = null
+            pending.forEach { it(c) }
+            pending.clear()
         }
 
         override fun onServiceDisconnected(name: ComponentName) {
@@ -62,7 +64,7 @@ object ShizukuBridge {
             exec(c, op, mac, onResult)
             return
         }
-        pending = { control?.let { exec(it, op, mac, onResult) } }
+        pending += { exec(it, op, mac, onResult) }
         if (!binding) {
             binding = true
             val args = Shizuku.UserServiceArgs(ComponentName(context.packageName, HeadsetControlService::class.java.name))
@@ -73,6 +75,7 @@ object ShizukuBridge {
                 Shizuku.bindUserService(args, connection)
             } catch (e: Throwable) {
                 binding = false
+                pending.clear()
                 onResult("liaison Shizuku impossible : ${e.message}")
             }
         }

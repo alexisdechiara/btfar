@@ -13,12 +13,6 @@ object Settings {
     /** Broadcast only: MacroDroid (or Tasker) performs the disconnection. */
     const val METHOD_MACRODROID = "macrodroid"
 
-    const val DEFAULT_THRESHOLD_DBM = -85
-    const val MIN_THRESHOLD_DBM = -100
-    const val MAX_THRESHOLD_DBM = -50
-    /** Expected RSSI at 1 m, used only for the rough distance shown on the radar. */
-    const val DEFAULT_TX_POWER_1M = -59
-
     private lateinit var prefs: SharedPreferences
 
     private class Str(val key: String, val default: String) {
@@ -33,48 +27,37 @@ object Settings {
         val flow = MutableStateFlow(default)
     }
 
-    private val _mac = Str("mac", "")
-    private val _deviceName = Str("deviceName", "")
-    private val _audioMac = Str("audioMac", "")
-    private val _audioName = Str("audioName", "")
     private val _method = Str("method", METHOD_OFF)
-    private val _threshold = IntPref("threshold", DEFAULT_THRESHOLD_DBM)
+    private val _unit = Str("unit", RangeUnit.METERS.name)
+    private val _exponentX10 = IntPref("exponentX10", Distance.Place.HOME.exponentX10)
     private val _farDwellSec = IntPref("farDwellSec", 10)
     private val _cooldownSec = IntPref("cooldownSec", 60)
     private val _windowSize = IntPref("windowSize", 5)
-    private val _hysteresisDb = IntPref("hysteresisDb", 10)
     private val _lostSec = IntPref("lostSec", 10)
-    private val _txPower1m = IntPref("txPower1m", DEFAULT_TX_POWER_1M)
     private val _enabled = BoolPref("enabled", false)
     private val _onlyWhenConnected = BoolPref("onlyWhenConnected", true)
     private val _startOnBoot = BoolPref("startOnBoot", true)
-    /** True after BT Far disconnected the headset: keep scanning so NEAR can reconnect it. */
-    private val _awaitingReconnect = BoolPref("awaitingReconnect", false)
     private val _pausedUntil = MutableStateFlow(0L)
+    private val _devices = MutableStateFlow<List<Device>>(emptyList())
 
-    val mac: StateFlow<String> = _mac.flow
-    val deviceName: StateFlow<String> = _deviceName.flow
-    /** Classic Bluetooth address to disconnect; empty = same as [mac]. */
-    val audioMac: StateFlow<String> = _audioMac.flow
-    val audioName: StateFlow<String> = _audioName.flow
+    val devices: StateFlow<List<Device>> = _devices
     val method: StateFlow<String> = _method.flow
-    val thresholdDbm: StateFlow<Int> = _threshold.flow
+    /** A [RangeUnit] name. */
+    val unit: StateFlow<String> = _unit.flow
+    val exponentX10: StateFlow<Int> = _exponentX10.flow
     val farDwellSec: StateFlow<Int> = _farDwellSec.flow
     val cooldownSec: StateFlow<Int> = _cooldownSec.flow
     val windowSize: StateFlow<Int> = _windowSize.flow
-    val hysteresisDb: StateFlow<Int> = _hysteresisDb.flow
     val lostSec: StateFlow<Int> = _lostSec.flow
-    val txPower1m: StateFlow<Int> = _txPower1m.flow
     val enabled: StateFlow<Boolean> = _enabled.flow
     val onlyWhenConnected: StateFlow<Boolean> = _onlyWhenConnected.flow
     val startOnBoot: StateFlow<Boolean> = _startOnBoot.flow
-    val awaitingReconnect: StateFlow<Boolean> = _awaitingReconnect.flow
     /** Wall-clock time (ms) until which monitoring is paused; 0 = not paused. */
     val pausedUntil: StateFlow<Long> = _pausedUntil
 
-    private val strings = listOf(_mac, _deviceName, _audioMac, _audioName, _method)
-    private val ints = listOf(_threshold, _farDwellSec, _cooldownSec, _windowSize, _hysteresisDb, _lostSec, _txPower1m)
-    private val bools = listOf(_enabled, _onlyWhenConnected, _startOnBoot, _awaitingReconnect)
+    private val strings = listOf(_method, _unit)
+    private val ints = listOf(_farDwellSec, _cooldownSec, _windowSize, _lostSec, _exponentX10)
+    private val bools = listOf(_enabled, _onlyWhenConnected, _startOnBoot)
 
     fun init(context: Context) {
         if (::prefs.isInitialized) return
@@ -85,46 +68,79 @@ object Settings {
         _pausedUntil.value = prefs.getLong("pausedUntil", 0L)
         // Version 1 stored a boolean for Shizuku
         if (!prefs.contains("method") && prefs.getBoolean("useShizuku", false)) setMethod(METHOD_SHIZUKU)
+        val stored = prefs.getString("devices", null)
+        if (stored != null) _devices.value = Device.listFromJson(stored) else migrateSingleHeadset()
+    }
+
+    /** Earlier versions knew a single headset, stored as separate keys. */
+    private fun migrateSingleHeadset() {
+        val mac = normalizeMac(prefs.getString("mac", "").orEmpty()) ?: return
+        val far = prefs.getInt("threshold", Device.DEFAULT_FAR_DBM)
+        saveDevices(
+            listOf(
+                Device(
+                    ble = mac,
+                    name = prefs.getString("deviceName", "").orEmpty(),
+                    audioMac = prefs.getString("audioMac", "").orEmpty(),
+                    audioName = prefs.getString("audioName", "").orEmpty(),
+                    txPower1m = prefs.getInt("txPower1m", Device.DEFAULT_TX_POWER_1M),
+                    awaitingReturn = prefs.getBoolean("awaitingReconnect", false),
+                ).withLimits(far, far + prefs.getInt("hysteresisDb", 10)),
+            ),
+        )
+    }
+
+    private fun saveDevices(list: List<Device>) {
+        _devices.value = list
+        prefs.edit().putString("devices", Device.listToJson(list)).apply()
+    }
+
+    fun device(ble: String): Device? = _devices.value.firstOrNull { it.ble == ble }
+
+    /** Adds [device], or keeps the existing entry (and its limits) when already monitored. */
+    fun addDevice(device: Device) {
+        if (device(device.ble) == null) saveDevices(_devices.value + device)
+    }
+
+    fun removeDevice(ble: String) = saveDevices(_devices.value.filterNot { it.ble == ble })
+
+    /** Called from the main thread only (UI and service), so read-modify-write is safe. */
+    fun updateDevice(ble: String, change: (Device) -> Device) {
+        val current = _devices.value
+        val next = current.map { if (it.ble == ble) change(it) else it }
+        if (next != current) saveDevices(next)
     }
 
     private fun put(p: Str, v: String) { p.flow.value = v; prefs.edit().putString(p.key, v).apply() }
     private fun put(p: IntPref, v: Int) { p.flow.value = v; prefs.edit().putInt(p.key, v).apply() }
     private fun put(p: BoolPref, v: Boolean) { p.flow.value = v; prefs.edit().putBoolean(p.key, v).apply() }
 
-    fun setDevice(mac: String, name: String) { put(_mac, mac); put(_deviceName, name) }
-    fun setMac(value: String) = put(_mac, value)
-    fun setAudioDevice(mac: String, name: String) { put(_audioMac, mac); put(_audioName, name) }
     fun setMethod(value: String) = put(_method, value)
-    fun setThreshold(value: Int) = put(_threshold, value.coerceIn(MIN_THRESHOLD_DBM, MAX_THRESHOLD_DBM))
+    fun setUnit(value: RangeUnit) = put(_unit, value.name)
+    fun setExponentX10(value: Int) = put(_exponentX10, value)
     fun setFarDwellSec(value: Int) = put(_farDwellSec, value)
     fun setCooldownSec(value: Int) = put(_cooldownSec, value)
     fun setWindowSize(value: Int) = put(_windowSize, value)
-    fun setHysteresisDb(value: Int) = put(_hysteresisDb, value)
     fun setLostSec(value: Int) = put(_lostSec, value)
-    fun setTxPower1m(value: Int) = put(_txPower1m, value)
     fun setEnabled(value: Boolean) = put(_enabled, value)
     fun setOnlyWhenConnected(value: Boolean) = put(_onlyWhenConnected, value)
     fun setStartOnBoot(value: Boolean) = put(_startOnBoot, value)
-    fun setAwaitingReconnect(value: Boolean) = put(_awaitingReconnect, value)
     fun setPausedUntil(value: Long) {
         _pausedUntil.value = value
         prefs.edit().putLong("pausedUntil", value).apply()
     }
 
     fun resetAdvanced() {
-        setFarDwellSec(10); setCooldownSec(60); setWindowSize(5); setHysteresisDb(10); setLostSec(10)
+        setFarDwellSec(10); setCooldownSec(60); setWindowSize(5); setLostSec(10)
     }
 
-    fun engineConfig() = EngineConfig(
+    fun engineConfig(device: Device) = EngineConfig(
         windowSize = windowSize.value,
         farDwellMs = farDwellSec.value * 1000L,
         lostAfterMs = lostSec.value * 1000L,
         farCooldownMs = cooldownSec.value * 1000L,
-        nearHysteresisDb = hysteresisDb.value,
+        nearHysteresisDb = device.nearDbm - device.farDbm,
     )
-
-    /** Address to disconnect/reconnect: the paired (classic) one if known, else the BLE one. */
-    fun targetAudioMac(): String? = normalizeMac(audioMac.value) ?: normalizeMac(mac.value)
 
     private val macRegex = Regex("^([0-9A-F]{2}:){5}[0-9A-F]{2}$")
 

@@ -1,14 +1,17 @@
 package com.alexis.btfar
 
 import android.bluetooth.BluetoothAdapter
+import android.bluetooth.BluetoothClass
+import android.bluetooth.BluetoothDevice
 import android.bluetooth.BluetoothProfile
 import android.content.Context
 import android.os.Build
 
 /*
- * Tells whether the headset is connected to the phone for audio, through the public profile
- * proxies (A2DP, headset, LE Audio). Needs BLUETOOTH_CONNECT; answers null while the proxies are
- * not bound yet or without permission, which the service treats as "unknown".
+ * Tells whether a device is connected to the phone. Audio devices are looked up through the public
+ * profile proxies (A2DP, headset, LE Audio); others (watch, keyboard...) have no such proxy, so the
+ * hidden BluetoothDevice.isConnected() is tried instead. Needs BLUETOOTH_CONNECT; answers null when
+ * it cannot tell, which the service treats as "unknown" and scans anyway.
  */
 class ConnectionWatcher(private val context: Context, private val adapter: BluetoothAdapter) {
     private val proxies = mutableMapOf<Int, BluetoothProfile>()
@@ -29,13 +32,22 @@ class ConnectionWatcher(private val context: Context, private val adapter: Bluet
         profiles.forEach { adapter.getProfileProxy(context, listener, it) }
     }
 
-    fun isConnected(mac: String): Boolean? {
-        if (proxies.isEmpty()) return null
-        return try {
-            proxies.values.any { proxy -> proxy.connectedDevices.any { it.address == mac } }
-        } catch (_: SecurityException) {
-            null
+    fun isConnected(mac: String): Boolean? = try {
+        val device = adapter.getRemoteDevice(mac)
+        when {
+            proxies.values.any { proxy -> proxy.connectedDevices.any { it.address == mac } } -> true
+            device.bluetoothClass?.majorDeviceClass == BluetoothClass.Device.Major.AUDIO_VIDEO ->
+                if (proxies.isEmpty()) null else false
+            else -> linkUp(device)
         }
+    } catch (_: SecurityException) {
+        null
+    }
+
+    private fun linkUp(device: BluetoothDevice): Boolean? = try {
+        BluetoothDevice::class.java.getMethod("isConnected").invoke(device) as? Boolean
+    } catch (_: ReflectiveOperationException) {
+        null
     }
 
     fun stop() {

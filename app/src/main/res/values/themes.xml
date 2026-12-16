@@ -1,0 +1,4 @@
+<resources>
+    <!-- Only seen while the app starts: Compose draws everything afterwards -->
+    <style name="Theme.Portee" parent="@android:style/Theme.Material.Light.NoActionBar" />
+</resources>
