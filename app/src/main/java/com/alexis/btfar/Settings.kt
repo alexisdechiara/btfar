@@ -7,6 +7,9 @@ import kotlinx.coroutines.flow.StateFlow
 
 /** Persisted user settings, exposed as flows so the UI and the running service react live. */
 object Settings {
+    const val METHOD_OFF = "off"
+    const val METHOD_SHIZUKU = "shizuku"
+    const val METHOD_ROOT = "root"
     const val DEFAULT_THRESHOLD_DBM = -85
     const val MIN_THRESHOLD_DBM = -100
     const val MAX_THRESHOLD_DBM = -50
@@ -17,14 +20,15 @@ object Settings {
     private val _threshold = MutableStateFlow(DEFAULT_THRESHOLD_DBM)
     private val _enabled = MutableStateFlow(false)
     private val _audioMac = MutableStateFlow("")
-    private val _useShizuku = MutableStateFlow(false)
+    private val _method = MutableStateFlow(METHOD_OFF)
 
     val mac: StateFlow<String> = _mac
     val thresholdDbm: StateFlow<Int> = _threshold
     val enabled: StateFlow<Boolean> = _enabled
     /** Classic Bluetooth address to disconnect; empty = same as [mac]. */
     val audioMac: StateFlow<String> = _audioMac
-    val useShizuku: StateFlow<Boolean> = _useShizuku
+    /** How the headset is disconnected on FAR: [METHOD_OFF], [METHOD_SHIZUKU] or [METHOD_ROOT]. */
+    val method: StateFlow<String> = _method
 
     fun init(context: Context) {
         if (::prefs.isInitialized) return
@@ -33,7 +37,8 @@ object Settings {
         _threshold.value = prefs.getInt("threshold", DEFAULT_THRESHOLD_DBM)
         _enabled.value = prefs.getBoolean("enabled", false)
         _audioMac.value = prefs.getString("audioMac", "") ?: ""
-        _useShizuku.value = prefs.getBoolean("useShizuku", false)
+        _method.value = prefs.getString("method", null)
+            ?: if (prefs.getBoolean("useShizuku", false)) METHOD_SHIZUKU else METHOD_OFF
     }
 
     fun setMac(value: String) {
@@ -57,9 +62,9 @@ object Settings {
         prefs.edit().putString("audioMac", value).apply()
     }
 
-    fun setUseShizuku(value: Boolean) {
-        _useShizuku.value = value
-        prefs.edit().putBoolean("useShizuku", value).apply()
+    fun setMethod(value: String) {
+        _method.value = value
+        prefs.edit().putString("method", value).apply()
     }
 
     private val macRegex = Regex("^([0-9A-F]{2}:){5}[0-9A-F]{2}$")

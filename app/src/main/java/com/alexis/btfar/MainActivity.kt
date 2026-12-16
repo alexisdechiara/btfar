@@ -25,6 +25,7 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Slider
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Surface
@@ -94,7 +95,7 @@ private fun Screen() {
     val threshold by Settings.thresholdDbm.collectAsStateWithLifecycle()
     val enabled by Settings.enabled.collectAsStateWithLifecycle()
     val savedAudioMac by Settings.audioMac.collectAsStateWithLifecycle()
-    val useShizuku by Settings.useShizuku.collectAsStateWithLifecycle()
+    val method by Settings.method.collectAsStateWithLifecycle()
 
     var macInput by remember { mutableStateOf(savedMac) }
     var macError by remember { mutableStateOf(false) }
@@ -205,14 +206,17 @@ private fun Screen() {
         }
 
         HorizontalDivider()
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-            Column(Modifier.weight(1f)) {
-                Text("Déconnecter le casque (Shizuku)", style = MaterialTheme.typography.titleMedium)
-                Text("FAR : déconnexion · NEAR : reconnexion", style = MaterialTheme.typography.bodySmall)
+        Text("Déconnexion du casque (FAR) et reconnexion (NEAR)", style = MaterialTheme.typography.titleMedium)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf(
+                Settings.METHOD_OFF to "Aucune",
+                Settings.METHOD_SHIZUKU to "Shizuku",
+                Settings.METHOD_ROOT to "Root",
+            ).forEach { (value, label) ->
+                FilterChip(selected = method == value, onClick = { Settings.setMethod(value) }, label = { Text(label) })
             }
-            Switch(checked = useShizuku, onCheckedChange = { Settings.setUseShizuku(it) })
         }
-        Text(
+        if (method == Settings.METHOD_SHIZUKU) Text(
             when (shizuku) {
                 ShizukuBridge.Status.NOT_INSTALLED -> "Shizuku n'est pas installé."
                 ShizukuBridge.Status.NOT_RUNNING -> "Shizuku est installé mais pas démarré (le lancer via débogage sans fil)."
@@ -221,7 +225,7 @@ private fun Screen() {
             },
             style = MaterialTheme.typography.bodySmall,
         )
-        if (shizuku == ShizukuBridge.Status.NO_PERMISSION) {
+        if (method == Settings.METHOD_SHIZUKU && shizuku == ShizukuBridge.Status.NO_PERMISSION) {
             OutlinedButton(onClick = { ShizukuBridge.requestPermission() }, Modifier.fillMaxWidth()) { Text("Autoriser dans Shizuku") }
         }
         OutlinedTextField(

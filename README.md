@@ -23,6 +23,12 @@ après chaque redémarrage) puis autoriser l'app. Si l'adresse Bluetooth classiq
 adresse BLE, la renseigner dans le champ « MAC à déconnecter ». Le résultat de la dernière action s'affiche
 à l'écran. Les broadcasts FAR/NEAR sont envoyés dans tous les cas.
 
+### Méthode root
+
+Le choix « Root » exécute le même code via `su -c "app_process ... RootMain"` : il faut un appareil rooté
+(Magisk, KernelSU...) et accepter la demande root au premier envoi. L'écran propose au choix : Aucune,
+Shizuku ou Root.
+
 ## Utilisation
 
 1. Saisir l'adresse MAC (`AA:BB:CC:DD:EE:FF`) puis **Enregistrer**.

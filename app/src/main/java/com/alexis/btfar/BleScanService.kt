@@ -157,13 +157,17 @@ class BleScanService : Service() {
     }
 
     private fun disconnectOrReconnect(action: ProximityEngine.Action) {
-        if (!Settings.useShizuku.value) return
+        val method = Settings.method.value
+        if (method == Settings.METHOD_OFF) return
         val target = Settings.normalizeMac(Settings.audioMac.value)
             ?: Settings.normalizeMac(Settings.mac.value) ?: return
         val far = action == ProximityEngine.Action.FAR
-        ShizukuBridge.run(this, if (far) ShizukuBridge.Op.DISCONNECT else ShizukuBridge.Op.CONNECT, target) {
-            lastAction = (if (far) "Déconnexion : " else "Reconnexion : ") + it
+        val op = if (far) ShizukuBridge.Op.DISCONNECT else ShizukuBridge.Op.CONNECT
+        val report = { result: String ->
+            lastAction = (if (far) "Déconnexion : " else "Reconnexion : ") + result
         }
+        if (method == Settings.METHOD_ROOT) RootBridge.run(this, op, target, report)
+        else ShizukuBridge.run(this, op, target, report)
     }
 
     private fun sendBroadcast(action: ProximityEngine.Action) {
