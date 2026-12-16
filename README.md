@@ -1,0 +1,33 @@
+# BT Far
+
+App Android (Kotlin, Jetpack Compose, minSdk 31) : un service au premier plan scanne en BLE (low-latency)
+un casque identifié par son adresse MAC et envoie deux broadcasts d'intent selon la distance estimée (RSSI).
+
+## Règles
+
+- Moyenne glissante du RSSI sur les 5 dernières mesures.
+- Moyenne sous le seuil (défaut -85 dBm) pendant 10 s : broadcast `com.alexis.btfar.FAR`.
+- Moyenne au-dessus de seuil + 10 dB (défaut -75 dBm), uniquement après un FAR : broadcast `com.alexis.btfar.NEAR`.
+- Anti-rebond : un FAR au plus toutes les 60 s (la condition reste en attente si le délai n'est pas écoulé).
+- Aucun paquet reçu pendant 10 s = casque hors de portée = compte comme « sous le seuil ».
+- Les broadcasts portent les extras `rssi` et `threshold` (Int). Ils sont implicites : un récepteur
+  enregistré dynamiquement (Tasker, MacroDroid, Automate...) les reçoit.
+
+## Utilisation
+
+1. Saisir l'adresse MAC (`AA:BB:CC:DD:EE:FF`) puis **Enregistrer**.
+2. Régler le seuil, activer l'interrupteur, accepter Bluetooth / notifications / exemption batterie.
+
+## Build
+
+```bash
+./gradlew testDebugUnitTest assembleDebug   # APK : app/build/outputs/apk/debug/
+```
+
+La logique (`ProximityEngine`) ne dépend pas d'Android et est couverte par des tests unitaires.
+
+## Si rien ne s'affiche
+
+Un casque Bluetooth classique n'émet souvent plus de publicité BLE une fois connecté, et peut utiliser une
+adresse BLE aléatoire différente de son adresse « classique ». Vérifier d'abord avec nRF Connect quelle
+adresse est visible. Si besoin, retirer `neverForLocation` du manifeste et ajouter `ACCESS_FINE_LOCATION`.
