@@ -20,7 +20,7 @@ class MonitorTileService : TileService() {
         val on = !Settings.enabled.value
         if (on && checkSelfPermission(Manifest.permission.BLUETOOTH_SCAN) != PackageManager.PERMISSION_GRANTED) {
             // Permissions can only be granted from the app
-            val intent = Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            val intent = Intent(this, AppActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
                 startActivityAndCollapse(PendingIntent.getActivity(this, 0, intent, PendingIntent.FLAG_IMMUTABLE))
             } else {
@@ -38,7 +38,7 @@ class MonitorTileService : TileService() {
     private fun refresh() {
         val tile = qsTile ?: return
         tile.state = if (Settings.enabled.value) Tile.STATE_ACTIVE else Tile.STATE_INACTIVE
-        tile.label = getString(R.string.app_name)
+        tile.label = Settings.appName.value.label
         tile.subtitle = if (Settings.enabled.value) "Actif" else "Coupé"
         tile.updateTile()
     }

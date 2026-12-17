@@ -1,23 +1,24 @@
-# Portée
+# Orbite
 
 App Android (Kotlin, Jetpack Compose, Material 3 Expressive, Android 12 et plus) qui estime la distance
 d'appareils Bluetooth, les déconnecte quand ils s'éloignent et les reconnecte quand ils reviennent.
-Anciennement « BT Far » : l'identifiant `com.alexis.btfar` et les broadcasts n'ont pas changé.
+Anciennement « BT Far », puis « Portée » : l'identifiant `com.alexis.btfar` et les broadcasts n'ont pas changé.
+Le nom se choisit dans les réglages : Orbite, Élastique, Périmètre ou Halo.
 
 ## Aperçu
 
-| Analyse | Appareils | Un appareil | Réglages |
+| Distance | Appareils | Un appareil | Réglages |
 |---|---|---|---|
-| ![](docs/analyse.png) | ![](docs/appareils.png) | ![](docs/appareil.png) | ![](docs/reglages.png) |
+| ![](docs/distance.png) | ![](docs/appareils.png) | ![](docs/appareil.png) | ![](docs/reglages.png) |
 
 ## Les trois sections
 
-- **Analyse** : distance de chaque appareil, position entre ses deux limites, signal des 60 dernières secondes,
+- **Distance** : distance de chaque appareil, cercles de ses trois zones (ou une ligne, au choix), signal des 60 dernières secondes,
   activité récente et historique complet. Lancer, mettre en pause une heure, arrêter.
 - **Appareils** : les appareils surveillés et la méthode utilisée (Shizuku, MacroDroid, root ou aucune), avec un
   guide pas à pas. Chaque appareil a ses propres limites, ses actions, son calibrage et un essai sans bouger.
-- **Réglages** : autorisations, mètres ou dBm, type de lieu, économie de batterie, relance au démarrage, tuile des
-  réglages rapides, réactivité.
+- **Réglages** : autorisations, mètres ou dBm, type de lieu, affichage et nom de l'app, économie de batterie, relance au démarrage, tuile des
+  réglages rapides, lissage et délais.
 
 ## Distance : mètres ou dBm
 
@@ -29,13 +30,25 @@ type de lieu ne modifie pas le déclenchement.
 
 ## Règles
 
-- Moyenne glissante sur les 5 dernières mesures.
-- Départ : moyenne sous la limite « loin » (défaut -85 dBm) pendant 10 s, ou aucun signal reçu pendant 10 s.
-- Retour : moyenne au-dessus de la limite « proche » (défaut -75 dBm), seulement après un départ.
+- Lissage : médiane des 3 dernières secondes, qui écarte les trous de signal, puis filtre de Kalman, qui suit les
+  déplacements.
+- Départ : signal sous la limite « loin » (défaut -85 dBm) pendant environ 10 s. Chaque seconde compte selon l'écart à
+  la limite : 8 s si l'appareil est nettement trop loin, plus longtemps s'il est juste à la limite.
+- Un appareil muet pendant 10 s n'est considéré parti que si son signal faiblissait déjà.
+- Retour : signal au-dessus de la limite « proche » (défaut -75 dBm) pendant quelques secondes, après un départ.
 - Un départ au plus toutes les 60 s par appareil.
 - Avec « Seulement si l'appareil est connecté », la mesure continue après un départ pour détecter le retour.
 
-Les délais et la moyenne se règlent dans Réglages > Réactivité.
+Les délais et le lissage se règlent dans Réglages > Réactivité. Le lissage peut être renforcé (« Fort ») ou coupé
+(« Aucun ») : moyenne des 5 dernières mesures et délais fixes.
+
+Sur 10 h simulées, avec un appareil immobile 4 dB au-dessus de la limite (`SmoothingTest`) :
+
+| Lissage | Fausses coupures, écran éteint (1 mesure/s) | Écran allumé (3 mesures/s) | Délai de départ |
+|---|---|---|---|
+| Aucun | 50 | 15 | 17 à 18 s |
+| Normal | 4 | 0 | 18 s |
+| Fort | 1 | 0 | 23 à 24 s |
 
 ## Méthodes de déconnexion
 

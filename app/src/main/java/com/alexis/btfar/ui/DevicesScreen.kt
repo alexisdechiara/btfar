@@ -48,10 +48,10 @@ fun DevicesScreen(actions: AppActions) {
         item { SectionHeader("Méthode de déconnexion") }
         item {
             ItemGroup(
-                { ChoiceItem(it, "Shizuku", "Recommandé. Portée agit elle-même, sans root.", method == Settings.METHOD_SHIZUKU) { Settings.setMethod(Settings.METHOD_SHIZUKU) } },
-                { ChoiceItem(it, "MacroDroid", "Portée prévient, MacroDroid agit.", method == Settings.METHOD_MACRODROID) { Settings.setMethod(Settings.METHOD_MACRODROID) } },
+                { ChoiceItem(it, "Shizuku", "Recommandé. L'app agit elle-même, sans root.", method == Settings.METHOD_SHIZUKU) { Settings.setMethod(Settings.METHOD_SHIZUKU) } },
+                { ChoiceItem(it, "MacroDroid", "L'app prévient, MacroDroid agit.", method == Settings.METHOD_MACRODROID) { Settings.setMethod(Settings.METHOD_MACRODROID) } },
                 { ChoiceItem(it, "Root", "Pour un téléphone déjà rooté.", method == Settings.METHOD_ROOT) { Settings.setMethod(Settings.METHOD_ROOT) } },
-                { ChoiceItem(it, "Aucune", "Portée mesure et note, sans rien déconnecter.", method == Settings.METHOD_OFF) { Settings.setMethod(Settings.METHOD_OFF) } },
+                { ChoiceItem(it, "Aucune", "L'app mesure et note, sans rien déconnecter.", method == Settings.METHOD_OFF) { Settings.setMethod(Settings.METHOD_OFF) } },
             )
         }
         if (method == Settings.METHOD_SHIZUKU && !shizukuReady) {
@@ -82,9 +82,9 @@ private fun MethodStatus(method: String, shizukuReady: Boolean) {
         Settings.METHOD_SHIZUKU ->
             if (shizukuReady) "Prêt" to "Tes appareils seront déconnectés et reconnectés automatiquement."
             else "Shizuku n'est pas prêt" to "Suis les étapes plus bas. Après un redémarrage du téléphone, il suffit de relancer Shizuku."
-        Settings.METHOD_MACRODROID -> "Confié à MacroDroid" to "Portée envoie un signal à chaque départ et à chaque retour."
+        Settings.METHOD_MACRODROID -> "Confié à MacroDroid" to "L'app envoie un signal à chaque départ et à chaque retour."
         Settings.METHOD_ROOT -> "Avec les droits root" to "Accepte la demande root à la première déconnexion."
-        else -> "Déconnexion automatique coupée" to "Choisis une méthode pour que Portée agisse à ta place."
+        else -> "Déconnexion automatique coupée" to "Choisis une méthode pour que l'app agisse à ta place."
     }
     val zone = when (ready) { true -> Zone.NEAR; false -> Zone.FAR; null -> Zone.MIDDLE }
     val colors = zone.colors()

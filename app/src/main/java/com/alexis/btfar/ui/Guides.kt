@@ -106,7 +106,7 @@ fun ShizukuGuide() {
             Text("La première fois, choisis « Appairage » dans Shizuku et saisis le code de « Débogage sans fil » dans sa notification. Ensuite, « Démarrer » suffit.")
             if (installed) StepButton("Ouvrir Shizuku") { ctx.openApp(SHIZUKU_PKG) }
         } },
-        { StepItem(it, 5, "Autoriser Portée dans Shizuku", status == ShizukuBridge.Status.READY) {
+        { StepItem(it, 5, "Autoriser l'app dans Shizuku", status == ShizukuBridge.Status.READY) {
             if (running) StepButton("Autoriser") { ShizukuBridge.requestPermission() }
             else Text("Disponible une fois Shizuku démarré.")
         } },

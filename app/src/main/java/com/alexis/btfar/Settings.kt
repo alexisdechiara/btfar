@@ -27,6 +27,18 @@ object Settings {
         val flow = MutableStateFlow(default)
     }
 
+    /** Stored by name; an unknown name (older or newer version) falls back to the default. */
+    private class EnumPref<T : Enum<T>>(val key: String, val default: T, val entries: List<T>) {
+        val flow = MutableStateFlow(default)
+        fun load(prefs: SharedPreferences) {
+            val name = prefs.getString(key, null)
+            flow.value = entries.firstOrNull { it.name == name } ?: default
+        }
+    }
+
+    private val _appName = EnumPref("appName", AppName.ORBITE, AppName.entries)
+    private val _distanceView = EnumPref("distanceView", DistanceView.RINGS, DistanceView.entries)
+    private val _smoothing = EnumPref("smoothing", Smoothing.NORMAL, Smoothing.entries)
     private val _method = Str("method", METHOD_OFF)
     private val _unit = Str("unit", RangeUnit.METERS.name)
     private val _exponentX10 = IntPref("exponentX10", Distance.Place.HOME.exponentX10)
@@ -41,12 +53,16 @@ object Settings {
     private val _devices = MutableStateFlow<List<Device>>(emptyList())
 
     val devices: StateFlow<List<Device>> = _devices
+    val appName: StateFlow<AppName> = _appName.flow
+    val distanceView: StateFlow<DistanceView> = _distanceView.flow
+    val smoothing: StateFlow<Smoothing> = _smoothing.flow
     val method: StateFlow<String> = _method.flow
     /** A [RangeUnit] name. */
     val unit: StateFlow<String> = _unit.flow
     val exponentX10: StateFlow<Int> = _exponentX10.flow
     val farDwellSec: StateFlow<Int> = _farDwellSec.flow
     val cooldownSec: StateFlow<Int> = _cooldownSec.flow
+    /** Only used without smoothing. */
     val windowSize: StateFlow<Int> = _windowSize.flow
     val lostSec: StateFlow<Int> = _lostSec.flow
     val enabled: StateFlow<Boolean> = _enabled.flow
@@ -56,6 +72,7 @@ object Settings {
     val pausedUntil: StateFlow<Long> = _pausedUntil
 
     private val strings = listOf(_method, _unit)
+    private val enums = listOf(_appName, _distanceView, _smoothing)
     private val ints = listOf(_farDwellSec, _cooldownSec, _windowSize, _lostSec, _exponentX10)
     private val bools = listOf(_enabled, _onlyWhenConnected, _startOnBoot)
 
@@ -63,6 +80,7 @@ object Settings {
         if (::prefs.isInitialized) return
         prefs = context.applicationContext.getSharedPreferences("btfar", Context.MODE_PRIVATE)
         strings.forEach { it.flow.value = prefs.getString(it.key, it.default) ?: it.default }
+        enums.forEach { it.load(prefs) }
         ints.forEach { it.flow.value = prefs.getInt(it.key, it.default) }
         bools.forEach { it.flow.value = prefs.getBoolean(it.key, it.default) }
         _pausedUntil.value = prefs.getLong("pausedUntil", 0L)
@@ -115,6 +133,11 @@ object Settings {
     private fun put(p: IntPref, v: Int) { p.flow.value = v; prefs.edit().putInt(p.key, v).apply() }
     private fun put(p: BoolPref, v: Boolean) { p.flow.value = v; prefs.edit().putBoolean(p.key, v).apply() }
 
+    private fun <T : Enum<T>> put(p: EnumPref<T>, v: T) { p.flow.value = v; prefs.edit().putString(p.key, v.name).apply() }
+
+    fun setAppName(value: AppName) = put(_appName, value)
+    fun setDistanceView(value: DistanceView) = put(_distanceView, value)
+    fun setSmoothing(value: Smoothing) = put(_smoothing, value)
     fun setMethod(value: String) = put(_method, value)
     fun setUnit(value: RangeUnit) = put(_unit, value.name)
     fun setExponentX10(value: Int) = put(_exponentX10, value)
@@ -131,10 +154,11 @@ object Settings {
     }
 
     fun resetAdvanced() {
-        setFarDwellSec(10); setCooldownSec(60); setWindowSize(5); setLostSec(10)
+        setFarDwellSec(10); setCooldownSec(60); setWindowSize(5); setLostSec(10); setSmoothing(Smoothing.NORMAL)
     }
 
     fun engineConfig(device: Device) = EngineConfig(
+        smoothing = smoothing.value,
         windowSize = windowSize.value,
         farDwellMs = farDwellSec.value * 1000L,
         lostAfterMs = lostSec.value * 1000L,

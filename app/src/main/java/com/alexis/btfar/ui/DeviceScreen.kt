@@ -120,7 +120,7 @@ fun DeviceScreen(device: Device, onBack: () -> Unit) {
                     ) { pairing = true }
                 },
                 { InfoItem(it, "Adresse mesurée", device.ble, R.drawable.ic_bluetooth) },
-                { ActionItem(it, "Retirer de Portée", icon = R.drawable.ic_delete, trailing = null) { removing = true } },
+                { ActionItem(it, "Ne plus surveiller cet appareil", icon = R.drawable.ic_delete, trailing = null) { removing = true } },
             )
         }
     }

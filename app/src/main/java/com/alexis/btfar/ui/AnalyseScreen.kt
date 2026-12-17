@@ -36,6 +36,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.alexis.btfar.BleScanService
 import com.alexis.btfar.Device
+import com.alexis.btfar.DistanceView
 import com.alexis.btfar.EventLog
 import com.alexis.btfar.MonitorState
 import com.alexis.btfar.MonitorState.Mode
@@ -64,12 +65,13 @@ fun AnalyseScreen(actions: AppActions) {
     val snapshot by MonitorState.snapshot.collectAsStateWithLifecycle()
     val enabled by Settings.enabled.collectAsStateWithLifecycle()
     val events by EventLog.entries.collectAsStateWithLifecycle()
+    val view by Settings.distanceView.collectAsStateWithLifecycle()
     val format = rememberLevelFormat()
     var selected by rememberSaveable { mutableStateOf("") }
     val device = devices.firstOrNull { it.ble == selected } ?: devices.firstOrNull()
     val allowed = ctx.hasBluetoothPermissions()
 
-    AppScreen("Analyse") {
+    AppScreen("Distance") {
         if (!allowed) item {
             ItemGroup({
                 ActionItem(it, "Autoriser le Bluetooth", "Indispensable pour mesurer la distance des appareils.", R.drawable.ic_bluetooth, onClick = actions.requestPermissions)
@@ -79,7 +81,7 @@ fun AnalyseScreen(actions: AppActions) {
             item { NoDevice(allowed, actions) }
         } else {
             if (devices.size > 1) item { DeviceTabs(devices, device) { selected = it } }
-            item { StatusCard(device, devices.size == 1, snapshot, enabled, allowed, format, actions) }
+            item { StatusCard(device, devices.size == 1, snapshot, enabled, allowed, view, format, actions) }
             item { SectionHeader("60 dernières secondes") }
             item { SignalCard(device, snapshot, format) }
         }
@@ -106,7 +108,7 @@ private fun NoDevice(allowed: Boolean, actions: AppActions) {
             ZoneShape(Zone.NEAR, turning = false, icon = R.drawable.ic_headphones)
             Text("Aucun appareil surveillé", style = MaterialTheme.typography.headlineSmallEmphasized, textAlign = TextAlign.Center)
             Text(
-                "Ajoute un casque, une montre ou une enceinte : Portée mesure sa distance, puis le déconnecte quand il s'éloigne et le reconnecte quand il revient.",
+                "Ajoute un casque, une montre ou une enceinte : l'app mesure sa distance, puis le déconnecte quand il s'éloigne et le reconnecte quand il revient.",
                 style = MaterialTheme.typography.bodyLarge, textAlign = TextAlign.Center, color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             BigButton("Ajouter un appareil", R.drawable.ic_add, enabled = allowed, onClick = actions.addDevice)
@@ -130,6 +132,7 @@ private fun StatusCard(
     snapshot: MonitorState.Snapshot,
     enabled: Boolean,
     allowed: Boolean,
+    view: DistanceView,
     format: LevelFormat,
     actions: AppActions,
 ) {
@@ -159,6 +162,8 @@ private fun StatusCard(
         else -> zone.label to null
     }
 
+    val limits = "Retour sous ${format.of(device, device.nearDbm)}, départ au-delà de ${format.of(device, device.farDbm)}"
+
     Surface(shape = MaterialTheme.shapes.extraLargeIncreased, color = container, contentColor = colors.content) {
         Column(
             Modifier.fillMaxWidth().padding(24.dp),
@@ -168,6 +173,10 @@ private fun StatusCard(
             // With several devices, the selected tab right above already says which one this is
             if (showName) Text(device.displayName, style = MaterialTheme.typography.titleMediumEmphasized)
             if (starting) LoadingIndicator(Modifier.size(128.dp))
+            else if (view == DistanceView.RINGS && snapshot.mode == Mode.SCANNING && live.tracking && device.enabled) DistanceRings(
+                device, level, icon = ctx.iconOf(device),
+                modifier = Modifier.semantics { contentDescription = limits },
+            )
             else ZoneShape(zone, turning = level != null, icon = ctx.iconOf(device))
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 if (level != null) Text(format.of(device, level), style = MaterialTheme.typography.displayMediumEmphasized)
@@ -180,8 +189,8 @@ private fun StatusCard(
                 )
                 detail?.let { Text(it, style = MaterialTheme.typography.bodyLarge, textAlign = TextAlign.Center) }
             }
-            if (level != null) Column(Modifier.fillMaxWidth().semantics(mergeDescendants = true) {
-                contentDescription = "Retour sous ${format.of(device, device.nearDbm)}, départ au-delà de ${format.of(device, device.farDbm)}"
+            if (level != null && view == DistanceView.LINE) Column(Modifier.fillMaxWidth().semantics(mergeDescendants = true) {
+                contentDescription = limits
             }) {
                 ProximityGauge(device, level)
                 Row(Modifier.fillMaxWidth().padding(top = 4.dp), horizontalArrangement = Arrangement.SpaceBetween) {
@@ -222,7 +231,7 @@ private fun SignalCard(device: Device, snapshot: MonitorState.Snapshot, format: 
         Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             RssiChart(live.points, device, format)
             Text(
-                live.level?.let { "Moyenne $it dBm · dernière mesure ${live.lastRssi ?: it} dBm" } ?: "Aucune mesure en ce moment.",
+                live.level?.let { "Lissé : $it dBm · brut : ${live.lastRssi ?: it} dBm" } ?: "Aucune mesure en ce moment.",
                 style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }

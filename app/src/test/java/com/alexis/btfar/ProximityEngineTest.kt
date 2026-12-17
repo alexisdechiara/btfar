@@ -8,6 +8,7 @@ import org.junit.Test
 
 class ProximityEngineTest {
     private val threshold = -85
+    private val plain = EngineConfig(smoothing = Smoothing.OFF)
 
     /** Feeds one sample per second at [rssi] from [from] to [to] (seconds) and ticks; returns actions. */
     private fun run(e: ProximityEngine, from: Int, to: Int, rssi: Int): List<Pair<Int, Action>> {
@@ -20,26 +21,41 @@ class ProximityEngineTest {
     }
 
     @Test fun averagesLastFiveSamples() {
-        val e = ProximityEngine(startedAt = 0)
+        val e = ProximityEngine(startedAt = 0, config = plain)
         listOf(-100, -60, -60, -60, -60, -60).forEachIndexed { i, v -> e.onSample(v, i * 100L) }
-        assertEquals(-60, e.average())
+        assertEquals(-60, e.level())
     }
 
     @Test fun farFiresOnlyAfterTenSecondsBelowThreshold() {
-        val e = ProximityEngine(startedAt = 0)
+        val e = ProximityEngine(startedAt = 0, config = plain)
         val actions = run(e, 0, 20, -90)
         assertEquals(listOf(10 to Action.FAR), actions)
         assertEquals(State.FAR, e.state)
     }
 
+    @Test fun smoothedDelayDependsOnHowFarBeyondTheLimit() {
+        fun delay(rssi: Int) = run(ProximityEngine(startedAt = 0), 0, 120, rssi).firstOrNull()?.first
+        assertEquals(8, delay(-100)) // clearly gone
+        assertEquals(10, delay(-91)) // 6 dB beyond: the delay chosen by the user
+        assertEquals(30, delay(-87)) // barely beyond
+        assertNull(delay(-85))
+    }
+
+    @Test fun lateTicksDoNotDecideAlone() {
+        val e = ProximityEngine(startedAt = 0)
+        run(e, 0, 1, -100)
+        e.onSample(-100, 60_000)
+        assertNull(e.tick(60_000L, threshold))
+    }
+
     @Test fun briefDipDoesNotFire() {
         val e = ProximityEngine(startedAt = 0)
         assertEquals(emptyList<Any>(), run(e, 0, 8, -90))
-        assertEquals(emptyList<Any>(), run(e, 9, 20, -70))
+        assertEquals(emptyList<Any>(), run(e, 9, 40, -70))
     }
 
     @Test fun nearNeedsMinus75AndAFarBefore() {
-        val e = ProximityEngine(startedAt = 0)
+        val e = ProximityEngine(startedAt = 0, config = plain)
         assertEquals(emptyList<Any>(), run(e, 0, 5, -60)) // close from the start: nothing
         run(e, 6, 20, -90) // goes far
         assertEquals(State.FAR, e.state)
@@ -49,13 +65,16 @@ class ProximityEngineTest {
     }
 
     /** Samples at [lastRssi] until t=5 s, then nothing; returns when FAR fires, if it does. */
-    private fun farAfterSilence(lastRssi: Int?): Int? {
-        val e = ProximityEngine(startedAt = 0)
+    private fun farAfterSilence(lastRssi: Int?, config: EngineConfig = EngineConfig()): Int? {
+        val e = ProximityEngine(startedAt = 0, config = config)
         if (lastRssi != null) run(e, 0, 5, lastRssi)
         return (6..300).firstOrNull { e.tick(it * 1000L, threshold) == Action.FAR }
     }
 
-    @Test fun silenceOfAFadingSignalCountsAsFar() = assertEquals(15, farAfterSilence(-82))
+    @Test fun silenceOfAFadingSignalCountsAsFar() {
+        assertEquals(15, farAfterSilence(-82))
+        assertEquals(15, farAfterSilence(-82, plain))
+    }
 
     @Test fun silenceOfACloseDeviceIsIgnored() {
         assertNull(farAfterSilence(-47)) // false disconnections seen on a real headset
@@ -63,14 +82,14 @@ class ProximityEngineTest {
     }
 
     @Test fun walkingAwayAfterASilenceStillFires() {
-        val e = ProximityEngine(startedAt = 0)
+        val e = ProximityEngine(startedAt = 0, config = plain)
         run(e, 0, 5, -50)
         for (s in 6..40) assertNull(e.tick(s * 1000L, threshold))
-        assertEquals(listOf(51 to Action.FAR), run(e, 41, 60, -90))
+        assertEquals(listOf(50 to Action.FAR), run(e, 41, 60, -90))
     }
 
     @Test fun farIsRateLimitedToOnePerMinute() {
-        val e = ProximityEngine(startedAt = 0)
+        val e = ProximityEngine(startedAt = 0, config = plain)
         val sent = mutableListOf<Int>()
         // Flaps: far 15s, near 5s, far 15s, near 5s... FAR must not repeat within 60 s
         var t = 0
@@ -97,11 +116,11 @@ class ProximityEngineTest {
     }
 
     @Test fun configChangesApplyLive() {
-        val e = ProximityEngine(startedAt = 0, config = EngineConfig(farDwellMs = 3_000))
+        val e = ProximityEngine(startedAt = 0, config = plain.copy(farDwellMs = 3_000))
         assertEquals(listOf(3 to Action.FAR), run(e, 0, 10, -95))
-        e.config = EngineConfig(windowSize = 1)
+        e.config = plain.copy(windowSize = 1)
         e.onSample(-50, 11_000)
-        assertEquals(-50, e.average())
+        assertEquals(-50, e.level())
     }
 
     @Test fun distanceIsAboutOneMeterAtTxPower() {

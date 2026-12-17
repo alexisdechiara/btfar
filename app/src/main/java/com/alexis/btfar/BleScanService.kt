@@ -14,6 +14,7 @@ import android.bluetooth.le.ScanResult
 import android.bluetooth.le.ScanSettings
 import android.content.Context
 import android.content.Intent
+import android.content.pm.ApplicationInfo
 import android.content.pm.ServiceInfo
 import android.os.IBinder
 import android.os.SystemClock
@@ -52,6 +53,7 @@ class BleScanService : Service() {
         /** The disconnection takes a moment to show: only a reconnection seen after it counts. */
         var sawDisconnected = false
         val points = ArrayDeque<MonitorState.Point>()
+        val rawLog = StringBuilder()
     }
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -71,6 +73,7 @@ class BleScanService : Service() {
             val now = SystemClock.elapsedRealtime()
             val tracker = trackers[result.device.address] ?: return
             logSilence(tracker, result.rssi, now)
+            logSample(tracker, result.rssi, now)
             tracker.lastRssi = result.rssi
             tracker.lastRssiAt = now
             tracker.lastRssiUptime = SystemClock.uptimeMillis()
@@ -83,6 +86,15 @@ class BleScanService : Service() {
             scanned = emptySet()
             scanner = null
         }
+    }
+
+    /** Debug builds only: raw signal as "ms:dBm", in batches, to tune the filter on real noise. */
+    private fun logSample(t: Tracker, rssi: Int, now: Long) {
+        if (applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE == 0) return
+        t.rawLog.append(now).append(':').append(rssi).append(' ')
+        if (t.rawLog.length < 800) return
+        Log.i("PorteeRaw", t.rawLog.toString())
+        t.rawLog.clear()
     }
 
     /** Diagnostic only: tells a sleeping phone from a device that really stopped advertising. */
@@ -165,7 +177,7 @@ class BleScanService : Service() {
                 t.engine.config = Settings.engineConfig(d)
                 t.engine.tick(now, d.farDbm)?.let { action ->
                     t.sawDisconnected = false
-                    Actions.fire(this, d, action, t.engine.average())
+                    Actions.fire(this, d, action, t.engine.level())
                 }
             }
             d.ble to snapshot(t, connected[d.ble], now)
@@ -179,7 +191,7 @@ class BleScanService : Service() {
 
     private fun snapshot(t: Tracker, connected: Boolean?, now: Long): MonitorState.DeviceSnapshot {
         val lost = t.engine.isLost(now)
-        val average = t.engine.average()
+        val average = t.engine.level()
         val raw = t.lastRssi.takeIf { now - t.lastRssiAt < 1_500 }
         t.points.addLast(MonitorState.Point(now, raw, average.takeIf { t.tracking && !lost }))
         while (t.points.isNotEmpty() && now - t.points.first().time > HISTORY_MS) t.points.removeFirst()
@@ -277,7 +289,7 @@ class BleScanService : Service() {
     )
 
     private fun openAppPending() = PendingIntent.getActivity(
-        this, 0, Intent(this, MainActivity::class.java),
+        this, 0, Intent(this, AppActivity::class.java),
         PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
     )
 

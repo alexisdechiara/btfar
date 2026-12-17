@@ -57,7 +57,8 @@ import com.alexis.btfar.ui.matchPairedDevices
 import com.alexis.btfar.ui.missingPermissions
 import com.alexis.btfar.ui.requiredPermissions
 
-class MainActivity : ComponentActivity() {
+/** Opened from the launcher through the aliases of [AppName]. */
+class AppActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
@@ -66,7 +67,7 @@ class MainActivity : ComponentActivity() {
 }
 
 enum class Tab(val label: String, val icon: Int, val selectedIcon: Int) {
-    ANALYSE("Analyse", R.drawable.ic_sensors, R.drawable.ic_sensors_filled),
+    ANALYSE("Distance", R.drawable.ic_sensors, R.drawable.ic_sensors_filled),
     DEVICES("Appareils", R.drawable.ic_headphones, R.drawable.ic_headphones_filled),
     SETTINGS("Réglages", R.drawable.ic_settings, R.drawable.ic_settings_filled),
 }

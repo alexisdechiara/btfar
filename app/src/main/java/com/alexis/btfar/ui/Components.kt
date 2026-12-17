@@ -181,7 +181,7 @@ fun InfoItem(
             {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     supporting?.let { Text(it) }
-                    below?.invoke()
+                    below?.let { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) { it() } }
                 }
             }
         },

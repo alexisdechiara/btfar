@@ -68,6 +68,8 @@ class ScreenshotTest {
         Settings.addDevice(headset)
         Settings.addDevice(watch)
         Settings.setUnit(RangeUnit.METERS)
+        Settings.setDistanceView(DistanceView.RINGS)
+        Settings.setSmoothing(Smoothing.NORMAL)
         Settings.setMethod(Settings.METHOD_SHIZUKU)
         Settings.setEnabled(true)
         publish(-66)
@@ -117,6 +119,16 @@ class ScreenshotTest {
         shoot("2-analyse-loin-clair", dark = false, content = tab(Tab.ANALYSE) { AnalyseScreen(AppActions()) })
     }
 
+    @Test fun analyseLine() {
+        Settings.setDistanceView(DistanceView.LINE)
+        shoot("2b-analyse-ligne", content = tab(Tab.ANALYSE) { AnalyseScreen(AppActions()) })
+    }
+
+    @Test fun analyseVeryClose() {
+        publish(-47)
+        shoot("2c-analyse-tout-pres", content = tab(Tab.ANALYSE) { AnalyseScreen(AppActions()) })
+    }
+
     @Test fun analyseBluetoothOff() {
         publish(-91, MonitorState.Mode.ERROR, MonitorState.Problem.BLUETOOTH_OFF)
         shoot("3-analyse-bluetooth-coupe", content = tab(Tab.ANALYSE) { AnalyseScreen(AppActions()) })
@@ -147,6 +159,11 @@ class ScreenshotTest {
     @Test fun settingsLargeFont() = shoot("10-reglages-texte-200", fontScale = 2f, content = tab(Tab.SETTINGS) { SettingsScreen(AppActions()) })
 
     @Test fun advanced() = shoot("11-reactivite") { AdvancedScreen {} }
+
+    @Test fun advancedWithoutSmoothing() {
+        Settings.setSmoothing(Smoothing.OFF)
+        shoot("11b-reactivite-sans-lissage") { AdvancedScreen {} }
+    }
 
     @Test fun history() = shoot("12-historique") { HistoryScreen {} }
 

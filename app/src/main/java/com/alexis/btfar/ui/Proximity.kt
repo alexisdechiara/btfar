@@ -11,10 +11,13 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
@@ -36,9 +39,12 @@ import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.graphics.shapes.Morph
 import com.alexis.btfar.Device
+import com.alexis.btfar.R
+import kotlin.math.roundToInt
 
 /** Where a device stands with regard to its own limits. */
 enum class Zone(val label: String) {
@@ -55,14 +61,18 @@ fun Device.zoneOf(level: Int?): Zone = when {
     else -> Zone.MIDDLE
 }
 
-data class ZoneColors(val container: Color, val content: Color, val accent: Color, val onAccent: Color)
+/*
+ * Everything drawn on a container uses its own content color. Primary, secondary and tertiary do
+ * not work there: with some wallpapers they are nearly the same as their containers.
+ */
+data class ZoneColors(val container: Color, val content: Color, val accent: Color = content, val onAccent: Color = container)
 
 @Composable
 fun Zone.colors(): ZoneColors = with(MaterialTheme.colorScheme) {
     when (this@colors) {
-        Zone.NEAR -> ZoneColors(primaryContainer, onPrimaryContainer, primary, onPrimary)
-        Zone.MIDDLE -> ZoneColors(secondaryContainer, onSecondaryContainer, secondary, onSecondary)
-        Zone.FAR -> ZoneColors(tertiaryContainer, onTertiaryContainer, tertiary, onTertiary)
+        Zone.NEAR -> ZoneColors(primaryContainer, onPrimaryContainer)
+        Zone.MIDDLE -> ZoneColors(secondaryContainer, onSecondaryContainer)
+        Zone.FAR -> ZoneColors(tertiaryContainer, onTertiaryContainer)
         Zone.NONE -> ZoneColors(surfaceBright, onSurface, surfaceContainerHighest, onSurfaceVariant)
     }
 }
@@ -115,33 +125,78 @@ private fun fraction(rssi: Int): Float =
     ((Device.MAX_DBM - rssi).toFloat() / (Device.MAX_DBM - Device.MIN_DBM)).coerceIn(0f, 1f)
 
 /*
+ * The phone in the middle, the device around it: the further, the closer to the edge. The rings are
+ * the actual zones of the device. Bluetooth tells how far, never in which direction, so the device
+ * always moves along the same diagonal. Without a level, only the rings remain.
+ */
+@Composable
+fun DistanceRings(device: Device, level: Int?, @DrawableRes icon: Int, modifier: Modifier = Modifier) {
+    val zone = device.zoneOf(level)
+    val colors = zone.colors()
+    val distance by animateFloatAsState(fraction(level ?: Device.MIN_DBM), MaterialTheme.motionScheme.slowSpatialSpec(), label = "distance")
+    // Read where it is drawn, so that each frame redraws without recomposing
+    val radius = { f: Float -> RING_CENTER + (RING_EDGE - RING_CENTER) * f.coerceIn(0f, 1f) }
+
+    Box(modifier.size((RING_EDGE + MARKER / 2) * 2), contentAlignment = Alignment.Center) {
+        Canvas(Modifier.size(RING_EDGE * 2)) {
+            val gap = 4.dp.toPx()
+            listOf(
+                Zone.FAR to 1f,
+                Zone.MIDDLE to fraction(device.farDbm),
+                Zone.NEAR to fraction(device.nearDbm),
+            ).forEach { (z, edge) ->
+                val r = radius(edge).toPx()
+                // Opaque base first: the translucent zones must not add up, and it draws the gap
+                drawCircle(colors.container, r + if (edge < 1f) gap / 2 else 0f)
+                drawCircle(colors.content.copy(alpha = if (z == zone) ZONE_ACTIVE else ZONE_IDLE), r - if (edge < 1f) gap / 2 else 0f)
+            }
+        }
+        Box(Modifier.size(40.dp).background(colors.container, CircleShape), contentAlignment = Alignment.Center) {
+            Icon(painterResource(R.drawable.ic_smartphone), contentDescription = null, tint = colors.content, modifier = Modifier.size(24.dp))
+        }
+        if (level != null) Box(
+            Modifier.offset {
+                val d = radius(distance).toPx() * DIAGONAL
+                IntOffset(d.roundToInt(), -d.roundToInt())
+            }.size(MARKER),
+        ) { ZoneShape(zone, turning = true, icon = icon, size = MARKER) }
+    }
+}
+
+private val RING_EDGE = 116.dp
+/** Where the closest possible device sits: next to the phone, not on top of it. */
+private val RING_CENTER = 44.dp
+private val MARKER = 52.dp
+private const val DIAGONAL = 0.7071f
+private const val ZONE_ACTIVE = 0.36f
+private const val ZONE_IDLE = 0.14f
+
+/*
  * Near to far, left to right. The three segments are the actual zones of the device, the marker is
- * its current level. Bluetooth tells how far, never in which direction, hence a line, not a radar.
+ * its current level.
  */
 @Composable
 fun ProximityGauge(device: Device, level: Int?, modifier: Modifier = Modifier) {
-    val scheme = MaterialTheme.colorScheme
     val position by animateFloatAsState(fraction(level ?: Device.MIN_DBM), MaterialTheme.motionScheme.slowSpatialSpec(), label = "marker")
     val zone = device.zoneOf(level)
-    val marker = zone.colors().content
+    val color = zone.colors().content
     Canvas(modifier.fillMaxWidth().height(36.dp)) {
         val gap = 4.dp.toPx()
         val h = 16.dp.toPx()
         val top = (size.height - h) / 2
         val stops = listOf(0f, fraction(device.nearDbm), fraction(device.farDbm), 1f)
-        val zones = listOf(Zone.NEAR to scheme.primary, Zone.MIDDLE to scheme.secondary, Zone.FAR to scheme.tertiary)
-        zones.forEachIndexed { i, (z, color) ->
+        listOf(Zone.NEAR, Zone.MIDDLE, Zone.FAR).forEachIndexed { i, z ->
             val x0 = stops[i] * size.width + if (i == 0) 0f else gap / 2
             val x1 = stops[i + 1] * size.width - if (i == 2) 0f else gap / 2
             if (x1 > x0) drawRoundRect(
-                if (z == zone) color else color.copy(alpha = 0.32f),
+                color.copy(alpha = if (z == zone) ZONE_ACTIVE else ZONE_IDLE),
                 Offset(x0, top), Size(x1 - x0, h), CornerRadius(minOf(h / 2, (x1 - x0) / 2)),
             )
         }
         if (level != null) {
             val w = 6.dp.toPx()
             val x = (position * size.width).coerceIn(w, size.width - w)
-            drawRoundRect(marker, Offset(x - w / 2, 0f), Size(w, size.height), CornerRadius(w / 2))
+            drawRoundRect(color, Offset(x - w / 2, 0f), Size(w, size.height), CornerRadius(w / 2))
         }
     }
 }
