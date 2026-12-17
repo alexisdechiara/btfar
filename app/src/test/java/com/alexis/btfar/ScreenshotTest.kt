@@ -33,7 +33,7 @@ import com.alexis.btfar.ui.AnalyseScreen
 import com.alexis.btfar.ui.AppActions
 import com.alexis.btfar.ui.AppTheme
 import com.alexis.btfar.ui.DeviceScreen
-import com.alexis.btfar.ui.DisconnectScreen
+import com.alexis.btfar.ui.DevicesScreen
 import com.alexis.btfar.ui.FoundDevice
 import com.alexis.btfar.ui.HistoryScreen
 import com.alexis.btfar.ui.SettingsScreen
@@ -128,11 +128,11 @@ class ScreenshotTest {
         shoot("4-analyse-vide", content = tab(Tab.ANALYSE) { AnalyseScreen(AppActions()) })
     }
 
-    @Test fun disconnectShizuku() = shoot("5-deconnexion-shizuku", content = tab(Tab.DISCONNECT) { DisconnectScreen(AppActions()) })
+    @Test fun devicesShizuku() = shoot("5-appareils-shizuku", content = tab(Tab.DEVICES) { DevicesScreen(AppActions()) })
 
-    @Test fun disconnectMacroDroid() {
+    @Test fun devicesMacroDroid() {
         Settings.setMethod(Settings.METHOD_MACRODROID)
-        shoot("6-deconnexion-macrodroid", content = tab(Tab.DISCONNECT) { DisconnectScreen(AppActions()) })
+        shoot("6-appareils-macrodroid", content = tab(Tab.DEVICES) { DevicesScreen(AppActions()) })
     }
 
     @Test fun device() = shoot("7-appareil") { DeviceScreen(headset, {}) }

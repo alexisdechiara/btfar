@@ -47,7 +47,7 @@ import com.alexis.btfar.ui.AnalyseScreen
 import com.alexis.btfar.ui.AppActions
 import com.alexis.btfar.ui.AppTheme
 import com.alexis.btfar.ui.DeviceScreen
-import com.alexis.btfar.ui.DisconnectScreen
+import com.alexis.btfar.ui.DevicesScreen
 import com.alexis.btfar.ui.HistoryScreen
 import com.alexis.btfar.ui.OneLineText
 import com.alexis.btfar.ui.SettingsScreen
@@ -67,7 +67,7 @@ class MainActivity : ComponentActivity() {
 
 enum class Tab(val label: String, val icon: Int, val selectedIcon: Int) {
     ANALYSE("Analyse", R.drawable.ic_sensors, R.drawable.ic_sensors_filled),
-    DISCONNECT("Déconnexion", R.drawable.ic_link_off, R.drawable.ic_link_off_filled),
+    DEVICES("Appareils", R.drawable.ic_headphones, R.drawable.ic_headphones_filled),
     SETTINGS("Réglages", R.drawable.ic_settings, R.drawable.ic_settings_filled),
 }
 
@@ -141,7 +141,7 @@ private fun PorteeApp() {
         adding = false
         Settings.addDevice(device)
         EventLog.add("${device.displayName} ajouté")
-        tab = Tab.DISCONNECT
+        tab = Tab.DEVICES
         detail = device.ble
     }
 
@@ -172,7 +172,7 @@ private fun PorteeApp() {
                 val back = { detail = "" }
                 when (screen) {
                     Tab.ANALYSE.name -> AnalyseScreen(actions)
-                    Tab.DISCONNECT.name -> DisconnectScreen(actions)
+                    Tab.DEVICES.name -> DevicesScreen(actions)
                     Tab.SETTINGS.name -> SettingsScreen(actions)
                     HISTORY -> HistoryScreen(back)
                     ADVANCED -> AdvancedScreen(back)

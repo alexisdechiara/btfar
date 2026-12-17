@@ -23,7 +23,7 @@ import com.alexis.btfar.ShizukuBridge
 
 /** Which devices are handled, with which limits, and how Android is made to disconnect them. */
 @Composable
-fun DisconnectScreen(actions: AppActions) {
+fun DevicesScreen(actions: AppActions) {
     val ctx = LocalContext.current
     val tick = rememberResumeTick()
     val devices by Settings.devices.collectAsStateWithLifecycle()
@@ -32,10 +32,10 @@ fun DisconnectScreen(actions: AppActions) {
     LaunchedEffect(tick, devices.size) { ctx.matchPairedDevices() }
     val shizukuReady = rememberShizukuStatus() == ShizukuBridge.Status.READY
 
-    AppScreen("Déconnexion") {
+    AppScreen("Appareils") {
         item { MethodStatus(method, shizukuReady) }
 
-        item { SectionHeader("Appareils") }
+        item { SectionHeader("Surveillés") }
         item {
             ItemGroup(
                 *devices.toItems { d, shapes ->
@@ -45,7 +45,7 @@ fun DisconnectScreen(actions: AppActions) {
             )
         }
 
-        item { SectionHeader("Méthode") }
+        item { SectionHeader("Méthode de déconnexion") }
         item {
             ItemGroup(
                 { ChoiceItem(it, "Shizuku", "Recommandé. Portée agit elle-même, sans root.", method == Settings.METHOD_SHIZUKU) { Settings.setMethod(Settings.METHOD_SHIZUKU) } },

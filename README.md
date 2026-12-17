@@ -6,15 +6,15 @@ Anciennement « BT Far » : l'identifiant `com.alexis.btfar` et les broadcasts n
 
 ## Aperçu
 
-| Analyse | Déconnexion | Un appareil | Réglages |
+| Analyse | Appareils | Un appareil | Réglages |
 |---|---|---|---|
-| ![](docs/analyse.png) | ![](docs/deconnexion.png) | ![](docs/appareil.png) | ![](docs/reglages.png) |
+| ![](docs/analyse.png) | ![](docs/appareils.png) | ![](docs/appareil.png) | ![](docs/reglages.png) |
 
 ## Les trois sections
 
 - **Analyse** : distance de chaque appareil, position entre ses deux limites, signal des 60 dernières secondes,
   activité récente et historique complet. Lancer, mettre en pause une heure, arrêter.
-- **Déconnexion** : les appareils surveillés et la méthode utilisée (Shizuku, MacroDroid, root ou aucune), avec un
+- **Appareils** : les appareils surveillés et la méthode utilisée (Shizuku, MacroDroid, root ou aucune), avec un
   guide pas à pas. Chaque appareil a ses propres limites, ses actions, son calibrage et un essai sans bouger.
 - **Réglages** : autorisations, mètres ou dBm, type de lieu, économie de batterie, relance au démarrage, tuile des
   réglages rapides, réactivité.

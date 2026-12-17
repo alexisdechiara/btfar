@@ -147,12 +147,12 @@ private fun StatusCard(
         starting -> "Recherche du signal" to null
         snapshot.mode == Mode.STOPPED -> "Surveillance arrêtée" to "Lance-la pour mesurer la distance."
         snapshot.mode == Mode.PAUSED -> "En pause" to "Reprise automatique à ${time(Settings.pausedUntil.value)}."
-        !device.enabled -> "Appareil ignoré" to "Réactive-le dans sa fiche, section Déconnexion."
+        !device.enabled -> "Appareil ignoré" to "Réactive-le dans sa fiche, section Appareils."
         snapshot.mode == Mode.ERROR -> when (snapshot.problem) {
             Problem.BLUETOOTH_OFF -> "Bluetooth désactivé" to "Active-le pour reprendre la mesure."
             Problem.NO_PERMISSION -> "Autorisation manquante" to "Autorise le Bluetooth pour reprendre la mesure."
             Problem.SCAN_FAILED -> "Scan refusé par Android" to "Nouvel essai automatique dans quelques secondes."
-            else -> "Aucun appareil actif" to "Réactive un appareil dans la section Déconnexion."
+            else -> "Aucun appareil actif" to "Réactive un appareil dans la section Appareils."
         }
         !live.tracking -> "Pas connecté" to "La mesure démarre dès qu'il se connecte au téléphone."
         level == null -> "Aucun signal" to "Rien reçu depuis quelques secondes."

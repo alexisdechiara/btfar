@@ -20,7 +20,7 @@
 | 7 | **Le radar ment.** Le point est toujours dessiné en haut à droite : l'app connaît une distance, pas une direction. | Une jauge linéaire de proximité, avec les vraies zones. |
 | 8 | **La même information est répétée quatre fois** (moyenne, dernière mesure, « Proche », « État : NEAR »). | Un titre, une distance, une jauge. |
 | 9 | **Deux adresses de casque à comprendre** (BLE et « classique »), présentées à égalité. | Une seule étape « Ajouter un appareil » ; l'appareil à commander se remplit seul et reste modifiable. |
-| 10 | **Quatre onglets qui mélangent usage et configuration.** | Trois sections : Analyse, Déconnexion, Réglages. |
+| 10 | **Quatre onglets qui mélangent usage et configuration.** | Trois sections : Analyse, Appareils, Réglages. |
 | 10 bis | **Un seul casque, une seule limite.** Le seuil de retour est caché dans les réglages avancés. | Plusieurs appareils, chacun avec ses deux limites sur un même curseur, en mètres estimés ou en dBm. |
 | 11 | **Le démarrage du scan s'affiche comme une erreur.** | Un indicateur de chargement. |
 

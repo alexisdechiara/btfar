@@ -95,7 +95,7 @@ fun DeviceScreen(device: Device, onBack: () -> Unit) {
                 { s -> SwitchItem(s, "Reconnecter quand il revient", "Sous ${format.of(device, device.nearDbm)}, s'il était parti", R.drawable.ic_link, device.reconnectWhenNear) { v -> edit { it.copy(reconnectWhenNear = v) } } },
             )
         }
-        if (method == Settings.METHOD_OFF) item { Footnote("Aucune méthode n'est choisie : ces actions ne feront rien. Choisis-en une dans Déconnexion.") }
+        if (method == Settings.METHOD_OFF) item { Footnote("Aucune méthode n'est choisie : ces actions ne feront rien. Choisis-en une dans Appareils.") }
         if (method == Settings.METHOD_MACRODROID) item { Footnote("Avec MacroDroid, ce sont tes macros qui décident, pas ces deux interrupteurs.") }
 
         item { SectionHeader("Essayer sans bouger") }
