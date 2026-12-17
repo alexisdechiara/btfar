@@ -52,7 +52,7 @@ fun DisplayScreen(onBack: () -> Unit) {
         item {
             ItemGroup(
                 { SliderItem(it, "Taille", style.size, "%", GaugeStyle.SIZE) { v -> change { s -> s.copy(size = v) } } },
-                if (!shape.banded) null else { { SliderItem(it, "Nombre de $bands", style.bands, "", GaugeStyle.BANDS) { v -> change { s -> s.copy(bands = v) } } } },
+                if (!shape.banded) null else { { SliderItem(it, if (rings) "Nombre de cercles" else "Nombre d'arcs", style.bands, "", GaugeStyle.BANDS) { v -> change { s -> s.copy(bands = v) } } } },
                 { SliderItem(it, "Épaisseur", style.thickness, "", GaugeStyle.THICKNESS) { v -> change { s -> s.copy(thickness = v) } } },
                 { SliderItem(it, "Espacement entre les $bands", style.gap, "", GaugeStyle.GAP) { v -> change { s -> s.copy(gap = v) } } },
                 if (rings || shape == GaugeShape.LINE) null else { { SliderItem(it, "Ouverture", style.sweep, "°", GaugeStyle.SWEEP, step = 5) { v -> change { s -> s.copy(sweep = v) } } } },
