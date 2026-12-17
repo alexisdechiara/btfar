@@ -31,6 +31,9 @@ import com.alexis.btfar.Device
 import com.alexis.btfar.EventLog
 import com.alexis.btfar.MonitorState
 import com.alexis.btfar.ProximityEngine
+import com.alexis.btfar.GaugeMarker
+import com.alexis.btfar.GaugeShape
+import com.alexis.btfar.GaugeStyle
 import com.alexis.btfar.R
 import com.alexis.btfar.RangeUnit
 import com.alexis.btfar.Settings
@@ -153,7 +156,8 @@ private fun LimitsCard(device: Device, level: Int?, format: LevelFormat) {
                 valueRange = -Device.MAX_DBM.toFloat()..-Device.MIN_DBM.toFloat(),
                 modifier = Modifier.semantics { contentDescription = "Limites de retour et de départ" },
             )
-            ProximityGauge(device, level)
+            // To the same scale as the slider right above
+            Gauge(device, level, LocalContext.current.iconOf(device), GaugeShape.LINE, scaleStyle)
             Text(
                 if (level == null) "Lance la surveillance pour voir sa position actuelle sur cette échelle."
                 else "En ce moment : ${format.of(device, level)} (${format.other(device, level)})",
@@ -172,3 +176,5 @@ private fun Limit(label: String, format: LevelFormat, device: Device, rssi: Int,
         Text(format.other(device, rssi), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
+
+private val scaleStyle = GaugeStyle(thickness = 16, gap = 4, toScale = true, marker = GaugeMarker.BAR, markerSize = 48)

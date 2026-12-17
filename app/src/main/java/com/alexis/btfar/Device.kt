@@ -48,7 +48,8 @@ data class Device(
         const val DEFAULT_NEAR_DBM = -75
         const val DEFAULT_TX_POWER_1M = -59
         const val MIN_DBM = -100
-        const val MAX_DBM = -45
+        /** About what a real headset gives against the phone. */
+        const val MAX_DBM = -40
         const val MIN_GAP_DB = 3
 
         fun fromJson(o: JSONObject) = Device(

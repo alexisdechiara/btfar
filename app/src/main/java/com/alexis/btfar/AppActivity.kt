@@ -48,6 +48,7 @@ import com.alexis.btfar.ui.AppActions
 import com.alexis.btfar.ui.AppTheme
 import com.alexis.btfar.ui.DeviceScreen
 import com.alexis.btfar.ui.DevicesScreen
+import com.alexis.btfar.ui.DisplayScreen
 import com.alexis.btfar.ui.HistoryScreen
 import com.alexis.btfar.ui.OneLineText
 import com.alexis.btfar.ui.SettingsScreen
@@ -57,12 +58,11 @@ import com.alexis.btfar.ui.matchPairedDevices
 import com.alexis.btfar.ui.missingPermissions
 import com.alexis.btfar.ui.requiredPermissions
 
-/** Opened from the launcher through the aliases of [AppName]. */
 class AppActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
-        setContent { AppTheme { PorteeApp() } }
+        setContent { AppTheme { AppContent() } }
     }
 }
 
@@ -75,6 +75,7 @@ enum class Tab(val label: String, val icon: Int, val selectedIcon: Int) {
 // Screens opened above a tab; the one of a device is identified by its BLE address
 private const val HISTORY = "history"
 private const val ADVANCED = "advanced"
+private const val DISPLAY = "display"
 
 /** A permission dialog cannot be answered faster: Android refused to show it at all. */
 private const val NO_DIALOG_MS = 400
@@ -94,7 +95,7 @@ fun AppNavigationBar(current: Tab, onSelect: (Tab) -> Unit) {
 }
 
 @Composable
-private fun PorteeApp() {
+private fun AppContent() {
     val ctx = LocalContext.current
     var tab by rememberSaveable { mutableStateOf(Tab.ANALYSE) }
     var detail by rememberSaveable { mutableStateOf("") }
@@ -130,6 +131,7 @@ private fun PorteeApp() {
         openDevice = { detail = it },
         openHistory = { detail = HISTORY },
         openAdvanced = { detail = ADVANCED },
+        openDisplay = { detail = DISPLAY },
     )
 
     // Restores the service if the process was killed while monitoring was on
@@ -177,6 +179,7 @@ private fun PorteeApp() {
                     Tab.SETTINGS.name -> SettingsScreen(actions)
                     HISTORY -> HistoryScreen(back)
                     ADVANCED -> AdvancedScreen(back)
+                    DISPLAY -> DisplayScreen(back)
                     else -> devices.firstOrNull { it.ble == screen }?.let { DeviceScreen(it, back) }
                 }
             }

@@ -1,28 +1,27 @@
-<!-- A phone, its Bluetooth range, and the device about to leave it -->
+<!-- dBémol: a flat sign (bémol) sending a signal, in the colors of the phone -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp"
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
     <group
-        android:pivotX="54"
-        android:pivotY="54"
-        android:scaleX="0.74"
-        android:scaleY="0.74">
+        android:translateX="-7"
+        android:translateY="2">
         <path
-            android:fillColor="#2A1F7A"
-            android:pathData="M45.5,54a8.5,8.5 0 1,0 17,0a8.5,8.5 0 1,0 -17,0Z" />
+            android:pathData="M44,31V73C52,68 61,63.5 61,57C61,51.5 52.5,50 44,57.5"
+            android:strokeWidth="6"
+            android:strokeColor="@android:color/system_accent1_800"
+            android:strokeLineCap="round"
+            android:strokeLineJoin="round" />
         <path
-            android:pathData="M36.5,54a17.5,17.5 0 1,0 35,0a17.5,17.5 0 1,0 -35,0Z"
-            android:strokeWidth="5.5"
-            android:strokeColor="#2A1F7A" />
-        <path
-            android:pathData="M82.37,47.97A29,29 0 1,1 60.03,25.63"
-            android:strokeWidth="5.5"
-            android:strokeColor="#2A1F7A"
+            android:pathData="M55.5,35.5A23,23 0 0,1 71.5,51.5"
+            android:strokeWidth="5"
+            android:strokeColor="@android:color/system_accent1_500"
             android:strokeLineCap="round" />
         <path
-            android:fillColor="#F2543D"
-            android:pathData="M67,33.5a7.5,7.5 0 1,0 15,0a7.5,7.5 0 1,0 -15,0Z" />
+            android:pathData="M58.5,24.5A34,34 0 0,1 82.5,48.5"
+            android:strokeWidth="5"
+            android:strokeColor="@android:color/system_accent3_500"
+            android:strokeLineCap="round" />
     </group>
 </vector>

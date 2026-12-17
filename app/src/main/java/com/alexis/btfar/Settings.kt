@@ -36,8 +36,9 @@ object Settings {
         }
     }
 
-    private val _appName = EnumPref("appName", AppName.ORBITE, AppName.entries)
-    private val _distanceView = EnumPref("distanceView", DistanceView.RINGS, DistanceView.entries)
+    private val _themeMode = EnumPref("themeMode", ThemeMode.AUTO, ThemeMode.entries)
+    private val _gaugeShape = EnumPref("distanceView", GaugeShape.RINGS, GaugeShape.entries)
+    private val _gaugeStyles = MutableStateFlow(GaugeStyle.mapFromJson(null))
     private val _smoothing = EnumPref("smoothing", Smoothing.NORMAL, Smoothing.entries)
     private val _method = Str("method", METHOD_OFF)
     private val _unit = Str("unit", RangeUnit.METERS.name)
@@ -53,8 +54,9 @@ object Settings {
     private val _devices = MutableStateFlow<List<Device>>(emptyList())
 
     val devices: StateFlow<List<Device>> = _devices
-    val appName: StateFlow<AppName> = _appName.flow
-    val distanceView: StateFlow<DistanceView> = _distanceView.flow
+    val themeMode: StateFlow<ThemeMode> = _themeMode.flow
+    val gaugeShape: StateFlow<GaugeShape> = _gaugeShape.flow
+    val gaugeStyles: StateFlow<Map<GaugeShape, GaugeStyle>> = _gaugeStyles
     val smoothing: StateFlow<Smoothing> = _smoothing.flow
     val method: StateFlow<String> = _method.flow
     /** A [RangeUnit] name. */
@@ -72,7 +74,7 @@ object Settings {
     val pausedUntil: StateFlow<Long> = _pausedUntil
 
     private val strings = listOf(_method, _unit)
-    private val enums = listOf(_appName, _distanceView, _smoothing)
+    private val enums = listOf(_themeMode, _gaugeShape, _smoothing)
     private val ints = listOf(_farDwellSec, _cooldownSec, _windowSize, _lostSec, _exponentX10)
     private val bools = listOf(_enabled, _onlyWhenConnected, _startOnBoot)
 
@@ -81,6 +83,7 @@ object Settings {
         prefs = context.applicationContext.getSharedPreferences("btfar", Context.MODE_PRIVATE)
         strings.forEach { it.flow.value = prefs.getString(it.key, it.default) ?: it.default }
         enums.forEach { it.load(prefs) }
+        _gaugeStyles.value = GaugeStyle.mapFromJson(prefs.getString("gaugeStyles", null))
         ints.forEach { it.flow.value = prefs.getInt(it.key, it.default) }
         bools.forEach { it.flow.value = prefs.getBoolean(it.key, it.default) }
         _pausedUntil.value = prefs.getLong("pausedUntil", 0L)
@@ -135,8 +138,12 @@ object Settings {
 
     private fun <T : Enum<T>> put(p: EnumPref<T>, v: T) { p.flow.value = v; prefs.edit().putString(p.key, v.name).apply() }
 
-    fun setAppName(value: AppName) = put(_appName, value)
-    fun setDistanceView(value: DistanceView) = put(_distanceView, value)
+    fun setThemeMode(value: ThemeMode) = put(_themeMode, value)
+    fun setGaugeShape(value: GaugeShape) = put(_gaugeShape, value)
+    fun setGaugeStyle(shape: GaugeShape, style: GaugeStyle) {
+        _gaugeStyles.value += shape to style
+        prefs.edit().putString("gaugeStyles", GaugeStyle.mapToJson(_gaugeStyles.value)).apply()
+    }
     fun setSmoothing(value: Smoothing) = put(_smoothing, value)
     fun setMethod(value: String) = put(_method, value)
     fun setUnit(value: RangeUnit) = put(_unit, value.name)

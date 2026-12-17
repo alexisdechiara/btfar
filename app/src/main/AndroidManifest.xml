@@ -30,61 +30,16 @@
         android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"
         android:supportsRtl="true"
-        android:theme="@style/Theme.Portee">
+        android:theme="@style/Theme.App">
 
         <activity
             android:name=".AppActivity"
-            android:exported="false" />
-
-        <!-- One entry per name offered in the settings (AppName), a single one being enabled. The
-             default keeps the name of the former activity, so that home screen icons survive. -->
-        <activity-alias
-            android:name=".MainActivity"
-            android:enabled="true"
-            android:exported="true"
-            android:label="@string/app_name"
-            android:targetActivity=".AppActivity">
+            android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
-        </activity-alias>
-
-        <activity-alias
-            android:name=".NameElastique"
-            android:enabled="false"
-            android:exported="true"
-            android:label="@string/app_name_elastique"
-            android:targetActivity=".AppActivity">
-            <intent-filter>
-                <action android:name="android.intent.action.MAIN" />
-                <category android:name="android.intent.category.LAUNCHER" />
-            </intent-filter>
-        </activity-alias>
-
-        <activity-alias
-            android:name=".NamePerimetre"
-            android:enabled="false"
-            android:exported="true"
-            android:label="@string/app_name_perimetre"
-            android:targetActivity=".AppActivity">
-            <intent-filter>
-                <action android:name="android.intent.action.MAIN" />
-                <category android:name="android.intent.category.LAUNCHER" />
-            </intent-filter>
-        </activity-alias>
-
-        <activity-alias
-            android:name=".NameHalo"
-            android:enabled="false"
-            android:exported="true"
-            android:label="@string/app_name_halo"
-            android:targetActivity=".AppActivity">
-            <intent-filter>
-                <action android:name="android.intent.action.MAIN" />
-                <category android:name="android.intent.category.LAUNCHER" />
-            </intent-filter>
-        </activity-alias>
+        </activity>
 
         <service
             android:name=".BleScanService"
@@ -94,7 +49,7 @@
         <service
             android:name=".MonitorTileService"
             android:exported="true"
-            android:icon="@drawable/ic_stat_portee"
+            android:icon="@drawable/ic_stat_app"
             android:label="@string/app_name"
             android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
             <intent-filter>

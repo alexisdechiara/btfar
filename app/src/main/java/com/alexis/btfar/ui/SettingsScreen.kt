@@ -11,16 +11,16 @@ import android.provider.Settings as AndroidSettings
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.alexis.btfar.AppName
 import com.alexis.btfar.BuildConfig
 import com.alexis.btfar.Distance
-import com.alexis.btfar.DistanceView
 import com.alexis.btfar.MonitorTileService
 import com.alexis.btfar.R
 import com.alexis.btfar.RangeUnit
 import com.alexis.btfar.Settings
 import com.alexis.btfar.Smoothing
+import com.alexis.btfar.ThemeMode
 
 @SuppressLint("BatteryLife") // monitoring in the background is the very purpose of the app
 @Composable
@@ -33,8 +33,8 @@ fun SettingsScreen(actions: AppActions) {
     val format = rememberLevelFormat()
     val missing = ctx.missingPermissions().isNotEmpty()
     val exempt = ctx.batteryExempt()
-    val appName by Settings.appName.collectAsStateWithLifecycle()
-    val view by Settings.distanceView.collectAsStateWithLifecycle()
+    val themeMode by Settings.themeMode.collectAsStateWithLifecycle()
+    val appName = stringResource(R.string.app_name)
 
     AppScreen("Réglages") {
         if (missing || !exempt) {
@@ -68,25 +68,18 @@ fun SettingsScreen(actions: AppActions) {
         }
         item { Footnote("Le Bluetooth ne mesure pas une distance, seulement la force du signal. Les mètres sont une estimation : calibre chaque appareil pour l'affiner.") }
 
-        item { SectionHeader("Personnalisation") }
+        item { SectionHeader("Apparence") }
         item {
             ItemGroup(
                 {
-                    InfoItem(it, "Affichage de la distance", icon = R.drawable.ic_sensors, below = {
-                        ConnectedChoice(listOf(DistanceView.RINGS to "Cercles", DistanceView.LINE to "Ligne"), view, onSelect = Settings::setDistanceView)
-                    })
-                },
-                {
-                    InfoItem(it, "Nom de l'app", "L'icône de l'écran d'accueil peut être à replacer après un changement.", R.drawable.ic_edit, below = {
-                        // Two rows: four names side by side are too narrow
-                        AppName.entries.chunked(2).forEach { row ->
-                            ConnectedChoice(row.map { n -> n to n.label }, appName) { n ->
-                                Settings.setAppName(n)
-                                n.apply(ctx)
-                            }
+                    InfoItem(it, "Thème", "Les couleurs sont celles choisies sur ton téléphone.", R.drawable.ic_palette, below = {
+                        ConnectedChoice(ThemeMode.entries.map { m -> m to m.label }, themeMode) { m ->
+                            Settings.setThemeMode(m)
+                            m.apply(ctx)
                         }
                     })
                 },
+                { ActionItem(it, "Affichage de la distance", "Cercles, arcs, cadran ou ligne : taille, épaisseur, espacement, couleurs…", R.drawable.ic_sensors, onClick = actions.openDisplay) },
             )
         }
 
@@ -106,15 +99,15 @@ fun SettingsScreen(actions: AppActions) {
                     ActionItem(it, "Ajouter aux réglages rapides", "Lance ou arrête la surveillance depuis le volet.", R.drawable.ic_dashboard_customize, trailing = R.drawable.ic_add) {
                         ctx.getSystemService(StatusBarManager::class.java).requestAddTileService(
                             ComponentName(ctx, MonitorTileService::class.java),
-                            appName.label,
-                            Icon.createWithResource(ctx, R.drawable.ic_stat_portee),
+                            appName,
+                            Icon.createWithResource(ctx, R.drawable.ic_stat_app),
                             ctx.mainExecutor,
                         ) {}
                     }
-                } else InfoItem(it, "Réglages rapides", "Ajoute la tuile ${appName.label} en modifiant ton volet.", R.drawable.ic_dashboard_customize)
+                } else InfoItem(it, "Réglages rapides", "Ajoute la tuile $appName en modifiant ton volet.", R.drawable.ic_dashboard_customize)
             })
         }
-        item { Footnote("${appName.label} ${BuildConfig.VERSION_NAME}") }
+        item { Footnote("$appName ${BuildConfig.VERSION_NAME}") }
     }
 }
 

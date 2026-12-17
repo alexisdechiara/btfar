@@ -1,24 +1,36 @@
-# Orbite
+# dBémol
 
 App Android (Kotlin, Jetpack Compose, Material 3 Expressive, Android 12 et plus) qui estime la distance
 d'appareils Bluetooth, les déconnecte quand ils s'éloignent et les reconnecte quand ils reviennent.
-Anciennement « BT Far », puis « Portée » : l'identifiant `com.alexis.btfar` et les broadcasts n'ont pas changé.
-Le nom se choisit dans les réglages : Orbite, Élastique, Périmètre ou Halo.
+Le nom cache « dBm », l'unité du signal, dans « bémol ». Anciennement « BT Far », puis « Portée » : l'identifiant `com.alexis.btfar` et les broadcasts n'ont pas changé.
 
 ## Aperçu
 
-| Distance | Appareils | Un appareil | Réglages |
-|---|---|---|---|
-| ![](docs/distance.png) | ![](docs/appareils.png) | ![](docs/appareil.png) | ![](docs/reglages.png) |
+| Distance (cercles) | Distance (arcs) | Affichage | Appareils | Un appareil | Réglages |
+|---|---|---|---|---|---|
+| ![](docs/distance.png) | ![](docs/arcs.png) | ![](docs/affichage.png) | ![](docs/appareils.png) | ![](docs/appareil.png) | ![](docs/reglages.png) |
 
 ## Les trois sections
 
-- **Distance** : distance de chaque appareil, cercles de ses trois zones (ou une ligne, au choix), signal des 60 dernières secondes,
+- **Distance** : distance de chaque appareil, sa place entre ses limites, signal des 60 dernières secondes,
   activité récente et historique complet. Lancer, mettre en pause une heure, arrêter.
 - **Appareils** : les appareils surveillés et la méthode utilisée (Shizuku, MacroDroid, root ou aucune), avec un
   guide pas à pas. Chaque appareil a ses propres limites, ses actions, son calibrage et un essai sans bouger.
-- **Réglages** : autorisations, mètres ou dBm, type de lieu, affichage et nom de l'app, économie de batterie, relance au démarrage, tuile des
+- **Réglages** : autorisations, mètres ou dBm, type de lieu, thème auto, clair ou sombre, affichage, économie de batterie, relance au démarrage, tuile des
   réglages rapides, lissage et délais.
+
+## Affichage de la distance
+
+Quatre formes, chacune avec ses propres réglages et un aperçu en direct (icône en haut de **Distance**) :
+
+- **Cercles** : le téléphone au centre, l'appareil s'en éloigne.
+- **Arcs** : comme un radar de recul, l'arc où se trouve l'appareil s'allume.
+- **Cadran** : un demi-cercle parcouru par l'appareil.
+- **Ligne** : la même chose, à plat.
+
+Réglables : taille, nombre de cercles ou d'arcs, épaisseur, espacement, ouverture, trait plein, en tirets ou en points,
+extrémités, partie colorée, largeur des zones, couleurs, repère, trajet et légende. L'app et son icône prennent les
+couleurs choisies sur le téléphone.
 
 ## Distance : mètres ou dBm
 

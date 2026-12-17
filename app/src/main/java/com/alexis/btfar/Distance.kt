@@ -31,9 +31,6 @@ object Distance {
 /** How levels are shown everywhere: as an estimated distance or as the raw signal. */
 enum class RangeUnit { METERS, DBM }
 
-/** How the distance of a device is drawn. */
-enum class DistanceView { RINGS, LINE }
-
 /** [rssi] as the user wants to read it, for this device. */
 fun Device.formatLevel(rssi: Int, unit: RangeUnit, exponentX10: Int): String =
     if (unit == RangeUnit.DBM) "$rssi dBm" else Distance.format(Distance.estimateMeters(rssi, txPower1m, exponentX10))

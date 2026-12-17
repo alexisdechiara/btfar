@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Alignment
@@ -34,6 +35,8 @@ import com.alexis.btfar.ui.AppActions
 import com.alexis.btfar.ui.AppTheme
 import com.alexis.btfar.ui.DeviceScreen
 import com.alexis.btfar.ui.DevicesScreen
+import com.alexis.btfar.ui.DisplayScreen
+import com.alexis.btfar.ui.Gauge
 import com.alexis.btfar.ui.FoundDevice
 import com.alexis.btfar.ui.HistoryScreen
 import com.alexis.btfar.ui.SettingsScreen
@@ -68,7 +71,8 @@ class ScreenshotTest {
         Settings.addDevice(headset)
         Settings.addDevice(watch)
         Settings.setUnit(RangeUnit.METERS)
-        Settings.setDistanceView(DistanceView.RINGS)
+        Settings.setGaugeShape(GaugeShape.RINGS)
+        GaugeShape.entries.forEach { Settings.setGaugeStyle(it, GaugeStyle.default(it)) }
         Settings.setSmoothing(Smoothing.NORMAL)
         Settings.setMethod(Settings.METHOD_SHIZUKU)
         Settings.setEnabled(true)
@@ -120,8 +124,46 @@ class ScreenshotTest {
     }
 
     @Test fun analyseLine() {
-        Settings.setDistanceView(DistanceView.LINE)
+        Settings.setGaugeShape(GaugeShape.LINE)
         shoot("2b-analyse-ligne", content = tab(Tab.ANALYSE) { AnalyseScreen(AppActions()) })
+    }
+
+    @Test fun analyseArcs() {
+        Settings.setGaugeShape(GaugeShape.ARCS)
+        publish(-80)
+        shoot("2d-arcs", content = tab(Tab.ANALYSE) { AnalyseScreen(AppActions()) })
+    }
+
+    @Test fun analyseDial() {
+        Settings.setGaugeShape(GaugeShape.DIAL)
+        publish(-80)
+        shoot("2e-cadran", content = tab(Tab.ANALYSE) { AnalyseScreen(AppActions()) })
+    }
+
+    @Test fun display() = shoot("15-affichage") { DisplayScreen {} }
+
+    @Test fun displayArcsLight() {
+        Settings.setGaugeShape(GaugeShape.ARCS)
+        shoot("16-affichage-arcs-clair", dark = false) { DisplayScreen {} }
+    }
+
+    /** Extreme and mixed styles, to check that nothing overlaps or vanishes. */
+    @Test fun gaugeStyles() = shoot("17-styles", fontScale = 1f) {
+        val base = GaugeStyle(thickness = 20, gap = 8)
+        Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceBright).padding(12.dp), verticalArrangement = Arrangement.spacedBy(20.dp)) {
+            listOf(
+                base.copy(texture = GaugeTexture.DASHES, palette = GaugePalette.TRAFFIC, fill = GaugeFill.PROGRESS, marker = GaugeMarker.BAR),
+                base.copy(texture = GaugeTexture.DOTS, palette = GaugePalette.SINGLE, marker = GaugeMarker.DOT, sweep = 240, bands = 6, spiral = true),
+                base.copy(thickness = 48, gap = 32, rounded = false, markerSize = 72, sweep = 120, bands = 9),
+                base.copy(thickness = 2, gap = 0, toScale = true, marker = GaugeMarker.DOT, sweep = 300, fill = GaugeFill.PROGRESS),
+            ).forEach { style ->
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    GaugeShape.entries.forEach { shape ->
+                        Box(Modifier.weight(1f)) { Gauge(headset, -80, R.drawable.ic_headphones, shape, style) { Text("≈ 6 m") } }
+                    }
+                }
+            }
+        }
     }
 
     @Test fun analyseVeryClose() {
@@ -189,7 +231,7 @@ class ScreenshotTest {
             Box(Modifier.size(96.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primaryContainer), contentAlignment = Alignment.Center) {
                 Icon(painterResource(R.drawable.ic_launcher_monochrome), null, Modifier.requiredSize(144.dp), tint = MaterialTheme.colorScheme.onPrimaryContainer)
             }
-            Icon(painterResource(R.drawable.ic_stat_portee), null, Modifier.size(24.dp), tint = MaterialTheme.colorScheme.onSurface)
+            Icon(painterResource(R.drawable.ic_stat_app), null, Modifier.size(24.dp), tint = MaterialTheme.colorScheme.onSurface)
         }
     }
 }

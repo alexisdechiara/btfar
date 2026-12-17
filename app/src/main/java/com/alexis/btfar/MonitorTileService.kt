@@ -38,7 +38,7 @@ class MonitorTileService : TileService() {
     private fun refresh() {
         val tile = qsTile ?: return
         tile.state = if (Settings.enabled.value) Tile.STATE_ACTIVE else Tile.STATE_INACTIVE
-        tile.label = Settings.appName.value.label
+        tile.label = getString(R.string.app_name)
         tile.subtitle = if (Settings.enabled.value) "Actif" else "Coupé"
         tile.updateTile()
     }

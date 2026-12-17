@@ -1,7 +1,3 @@
 <resources>
-    <!-- Default name; the user can pick another one, see AppName -->
-    <string name="app_name">Orbite</string>
-    <string name="app_name_elastique">Élastique</string>
-    <string name="app_name_perimetre">Périmètre</string>
-    <string name="app_name_halo">Halo</string>
+    <string name="app_name">dBémol</string>
 </resources>

@@ -295,7 +295,7 @@ class BleScanService : Service() {
 
     private fun buildNotification(title: String, text: String, paused: Boolean): Notification =
         NotificationCompat.Builder(this, CHANNEL_ID)
-            .setSmallIcon(R.drawable.ic_stat_portee)
+            .setSmallIcon(R.drawable.ic_stat_app)
             .setContentTitle(title)
             .setContentText(text)
             .setContentIntent(openAppPending())

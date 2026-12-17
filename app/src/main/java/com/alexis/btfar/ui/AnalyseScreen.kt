@@ -10,9 +10,13 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -27,6 +31,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
@@ -36,7 +41,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.alexis.btfar.BleScanService
 import com.alexis.btfar.Device
-import com.alexis.btfar.DistanceView
+import com.alexis.btfar.GaugeShape
 import com.alexis.btfar.EventLog
 import com.alexis.btfar.MonitorState
 import com.alexis.btfar.MonitorState.Mode
@@ -54,6 +59,7 @@ class AppActions(
     val openDevice: (String) -> Unit = {},
     val openHistory: () -> Unit = {},
     val openAdvanced: () -> Unit = {},
+    val openDisplay: () -> Unit = {},
 )
 
 /** Live measurements: how far each device is, its signal over time and what happened lately. */
@@ -65,13 +71,16 @@ fun AnalyseScreen(actions: AppActions) {
     val snapshot by MonitorState.snapshot.collectAsStateWithLifecycle()
     val enabled by Settings.enabled.collectAsStateWithLifecycle()
     val events by EventLog.entries.collectAsStateWithLifecycle()
-    val view by Settings.distanceView.collectAsStateWithLifecycle()
     val format = rememberLevelFormat()
     var selected by rememberSaveable { mutableStateOf("") }
     val device = devices.firstOrNull { it.ble == selected } ?: devices.firstOrNull()
     val allowed = ctx.hasBluetoothPermissions()
 
-    AppScreen("Distance") {
+    AppScreen("Distance", actions = {
+        IconButton(onClick = actions.openDisplay, shapes = IconButtonDefaults.shapes()) {
+            Icon(painterResource(R.drawable.ic_tune), contentDescription = "Personnaliser l'affichage")
+        }
+    }) {
         if (!allowed) item {
             ItemGroup({
                 ActionItem(it, "Autoriser le Bluetooth", "Indispensable pour mesurer la distance des appareils.", R.drawable.ic_bluetooth, onClick = actions.requestPermissions)
@@ -81,7 +90,7 @@ fun AnalyseScreen(actions: AppActions) {
             item { NoDevice(allowed, actions) }
         } else {
             if (devices.size > 1) item { DeviceTabs(devices, device) { selected = it } }
-            item { StatusCard(device, devices.size == 1, snapshot, enabled, allowed, view, format, actions) }
+            item { StatusCard(device, devices.size == 1, snapshot, enabled, allowed, format, actions) }
             item { SectionHeader("60 dernières secondes") }
             item { SignalCard(device, snapshot, format) }
         }
@@ -132,7 +141,6 @@ private fun StatusCard(
     snapshot: MonitorState.Snapshot,
     enabled: Boolean,
     allowed: Boolean,
-    view: DistanceView,
     format: LevelFormat,
     actions: AppActions,
 ) {
@@ -140,8 +148,6 @@ private fun StatusCard(
     val live = snapshot.of(device)
     val level = live.level.takeIf { snapshot.mode == Mode.SCANNING && device.enabled }
     val zone = device.zoneOf(level)
-    val colors = zone.colors()
-    val container by animateColorAsState(colors.container, MaterialTheme.motionScheme.slowEffectsSpec(), label = "card")
     val serviceStarting = enabled && (snapshot.mode == Mode.STOPPED || (snapshot.mode == Mode.ERROR && snapshot.problem == null))
     val waitingFirstSample = snapshot.mode == Mode.SCANNING && live.tracking && live.averageRssi == null && !live.lost
     val starting = allowed && (serviceStarting || waitingFirstSample)
@@ -162,9 +168,12 @@ private fun StatusCard(
         else -> zone.label to null
     }
 
+    val shape by Settings.gaugeShape.collectAsStateWithLifecycle()
+    val styles by Settings.gaugeStyles.collectAsStateWithLifecycle()
+    val style = styles.getValue(shape)
     val limits = "Retour sous ${format.of(device, device.nearDbm)}, départ au-delà de ${format.of(device, device.farDbm)}"
 
-    Surface(shape = MaterialTheme.shapes.extraLargeIncreased, color = container, contentColor = colors.content) {
+    Surface(shape = MaterialTheme.shapes.extraLargeIncreased, color = MaterialTheme.colorScheme.surfaceBright) {
         Column(
             Modifier.fillMaxWidth().padding(24.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
@@ -172,32 +181,24 @@ private fun StatusCard(
         ) {
             // With several devices, the selected tab right above already says which one this is
             if (showName) Text(device.displayName, style = MaterialTheme.typography.titleMediumEmphasized)
-            if (starting) LoadingIndicator(Modifier.size(128.dp))
-            else if (view == DistanceView.RINGS && snapshot.mode == Mode.SCANNING && live.tracking && device.enabled) DistanceRings(
-                device, level, icon = ctx.iconOf(device),
-                modifier = Modifier.semantics { contentDescription = limits },
-            )
-            else ZoneShape(zone, turning = level != null, icon = ctx.iconOf(device))
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                if (level != null) Text(format.of(device, level), style = MaterialTheme.typography.displayMediumEmphasized)
-                Text(
-                    title,
-                    style = if (level != null) MaterialTheme.typography.titleLarge else MaterialTheme.typography.headlineSmallEmphasized,
-                    textAlign = TextAlign.Center,
-                    // Announces only the zone changes, not each measurement
-                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+            val distance = @Composable {
+                if (level != null) OneLineText(format.of(device, level), MaterialTheme.typography.displayMediumEmphasized)
+            }
+            when {
+                starting -> LoadingIndicator(Modifier.size(128.dp))
+                snapshot.mode == Mode.SCANNING && live.tracking && device.enabled -> Gauge(
+                    device, level, ctx.iconOf(device), shape, style,
+                    Modifier.semantics { contentDescription = limits }, inside = distance,
                 )
+                else -> ZoneShape(Zone.NONE, turning = false, icon = ctx.iconOf(device))
+            }
+            if (shape != GaugeShape.DIAL) distance()
+            if (level != null) ZonePill(zone, title)
+            else Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(title, style = MaterialTheme.typography.headlineSmallEmphasized, textAlign = TextAlign.Center, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
                 detail?.let { Text(it, style = MaterialTheme.typography.bodyLarge, textAlign = TextAlign.Center) }
             }
-            if (level != null && view == DistanceView.LINE) Column(Modifier.fillMaxWidth().semantics(mergeDescendants = true) {
-                contentDescription = limits
-            }) {
-                ProximityGauge(device, level)
-                Row(Modifier.fillMaxWidth().padding(top = 4.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text("Proche", style = MaterialTheme.typography.labelLarge)
-                    Text("Loin", style = MaterialTheme.typography.labelLarge)
-                }
-            }
+            if (level != null && style.legend) GaugeLegend(device, level, style, format)
             when {
                 snapshot.problem == Problem.BLUETOOTH_OFF && allowed ->
                     BigButton("Activer le Bluetooth", R.drawable.ic_bluetooth) { ctx.requestBluetoothOn() }
@@ -213,7 +214,6 @@ private fun StatusCard(
                     }
                     OutlinedButton(
                         onClick = { actions.setMonitoring(false) }, shapes = ButtonDefaults.shapes(), modifier = m,
-                        colors = ButtonDefaults.outlinedButtonColors(contentColor = colors.content),
                     ) {
                         ButtonIcon(R.drawable.ic_stop_filled)
                         Text("Arrêter")
@@ -221,6 +221,19 @@ private fun StatusCard(
                 }
             }
         }
+    }
+}
+
+/** The zone in words; announced when it changes, unlike each measurement. */
+@Composable
+private fun ZonePill(zone: Zone, text: String) {
+    val colors = zone.colors()
+    val container by animateColorAsState(colors.container, MaterialTheme.motionScheme.slowEffectsSpec(), label = "zone")
+    Surface(shape = CircleShape, color = container, contentColor = colors.content) {
+        Text(
+            text, style = MaterialTheme.typography.titleMedium,
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp).semantics { liveRegion = LiveRegionMode.Polite },
+        )
     }
 }
 
