@@ -104,7 +104,7 @@ fun AdvancedScreen(onBack: () -> Unit) {
         item {
             ItemGroup(
                 { SliderItem(it, "Délai avant de le considérer parti", dwell, "s", 3..60) { v -> Settings.setFarDwellSec(v) } },
-                { SliderItem(it, "Hors de portée après un silence de", lost, "s", 5..60) { v -> Settings.setLostSec(v) } },
+                { SliderItem(it, "Signal affaibli puis muet : parti après", lost, "s", 5..60) { v -> Settings.setLostSec(v) } },
                 { SliderItem(it, "Temps minimum entre deux départs", cooldown, "s", 0..300, step = 10) { v -> Settings.setCooldownSec(v) } },
                 { SliderItem(it, "Mesures prises en compte dans la moyenne", window, "", 1..15) { v -> Settings.setWindowSize(v) } },
             )

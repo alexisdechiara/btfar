@@ -48,13 +48,25 @@ class ProximityEngineTest {
         assertEquals(Action.NEAR, near.first().second)
     }
 
-    @Test fun silenceCountsAsFar() {
+    /** Samples at [lastRssi] until t=5 s, then nothing; returns when FAR fires, if it does. */
+    private fun farAfterSilence(lastRssi: Int?): Int? {
         val e = ProximityEngine(startedAt = 0)
-        run(e, 0, 5, -60)
-        // no more samples after t=5s: lost at 15s
-        var fired: Int? = null
-        for (s in 6..30) if (e.tick(s * 1000L, threshold) == Action.FAR && fired == null) fired = s
-        assertEquals(15, fired)
+        if (lastRssi != null) run(e, 0, 5, lastRssi)
+        return (6..300).firstOrNull { e.tick(it * 1000L, threshold) == Action.FAR }
+    }
+
+    @Test fun silenceOfAFadingSignalCountsAsFar() = assertEquals(15, farAfterSilence(-82))
+
+    @Test fun silenceOfACloseDeviceIsIgnored() {
+        assertNull(farAfterSilence(-47)) // false disconnections seen on a real headset
+        assertNull(farAfterSilence(null)) // never measured: nothing is known
+    }
+
+    @Test fun walkingAwayAfterASilenceStillFires() {
+        val e = ProximityEngine(startedAt = 0)
+        run(e, 0, 5, -50)
+        for (s in 6..40) assertNull(e.tick(s * 1000L, threshold))
+        assertEquals(listOf(51 to Action.FAR), run(e, 41, 60, -90))
     }
 
     @Test fun farIsRateLimitedToOnePerMinute() {

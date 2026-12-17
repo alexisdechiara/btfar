@@ -6,9 +6,10 @@ import kotlin.math.roundToInt
  * Pure, clock-injected state machine (no Android classes) so it can be unit tested.
  *
  * - Keeps a sliding window of the last windowSize RSSI samples and exposes their mean.
- * - FAR fires when the mean stays below the threshold for farDwellMs. A headset that is really
- *   out of range stops advertising, so no new sample ever arrives: silence for lostAfterMs is
- *   therefore treated as "below threshold" too, otherwise FAR could practically never trigger.
+ * - FAR fires when the mean stays below the threshold for farDwellMs. Nothing is received from a
+ *   device out of range, so silence for lostAfterMs counts too, but only if the signal was already
+ *   fading (halfway between both limits). Seen on a real headset: with the phone idle it can stay
+ *   silent for more than 10 s at less than 1 m, which must not disconnect it.
  * - FAR is rate limited to one send per farCooldownMs. While the cooldown blocks it, the
  *   condition stays pending and is retried on the next tick.
  * - NEAR fires only after a FAR, when the mean climbs above threshold + nearHysteresisDb
@@ -63,9 +64,10 @@ class ProximityEngine(
         val lost = isLost(now)
         val avg = average()
 
-        val below = lost || (avg != null && avg < farThresholdDbm)
+        val silenceLimit = farThresholdDbm + config.nearHysteresisDb / 2
+        val below = avg != null && avg < (if (lost) silenceLimit else farThresholdDbm)
         if (below) {
-            if (belowSince == null) belowSince = if (lost) (lastSampleAt ?: startedAt) else now
+            if (belowSince == null) belowSince = if (lost) lastSampleAt ?: startedAt else now
         } else {
             belowSince = null
         }

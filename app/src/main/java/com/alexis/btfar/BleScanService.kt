@@ -17,6 +17,7 @@ import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.os.IBinder
 import android.os.SystemClock
+import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
@@ -46,6 +47,8 @@ class BleScanService : Service() {
         var tracking = false
         var lastRssi: Int? = null
         var lastRssiAt = 0L
+        /** Same instant on the clock that stops while the CPU sleeps, to explain silences. */
+        var lastRssiUptime = 0L
         /** The disconnection takes a moment to show: only a reconnection seen after it counts. */
         var sawDisconnected = false
         val points = ArrayDeque<MonitorState.Point>()
@@ -67,8 +70,10 @@ class BleScanService : Service() {
         override fun onScanResult(callbackType: Int, result: ScanResult) {
             val now = SystemClock.elapsedRealtime()
             val tracker = trackers[result.device.address] ?: return
+            logSilence(tracker, result.rssi, now)
             tracker.lastRssi = result.rssi
             tracker.lastRssiAt = now
+            tracker.lastRssiUptime = SystemClock.uptimeMillis()
             tracker.engine.onSample(result.rssi, now)
         }
 
@@ -78,6 +83,14 @@ class BleScanService : Service() {
             scanned = emptySet()
             scanner = null
         }
+    }
+
+    /** Diagnostic only: tells a sleeping phone from a device that really stopped advertising. */
+    private fun logSilence(t: Tracker, rssi: Int, now: Long) {
+        val silence = now - t.lastRssiAt
+        if (t.lastRssi == null || silence < SILENCE_LOG_MS) return
+        val asleep = silence - (SystemClock.uptimeMillis() - t.lastRssiUptime)
+        Log.i("Portee", "silence ${silence / 1000.0} s (CPU asleep ${asleep / 1000.0} s), ${t.lastRssi} -> $rssi dBm")
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -290,7 +303,7 @@ class BleScanService : Service() {
             val snap = s.of(d)
             return when {
                 !snap.tracking -> "déconnecté"
-                else -> snap.level?.let { d.formatLevel(it, unit, Settings.exponentX10.value) } ?: "hors de portée"
+                else -> snap.level?.let { d.formatLevel(it, unit, Settings.exponentX10.value) } ?: "aucun signal"
             }
         }
         val (title, text) = when (s.mode) {
@@ -356,6 +369,7 @@ class BleScanService : Service() {
         private const val ALERT_ID = 2
         private const val PAUSE_MS = 60 * 60 * 1000L
         private const val HISTORY_MS = 60_000L
+        private const val SILENCE_LOG_MS = 5_000L
 
         fun start(context: Context) =
             ContextCompat.startForegroundService(context, Intent(context, BleScanService::class.java))

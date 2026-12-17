@@ -155,7 +155,7 @@ private fun StatusCard(
             else -> "Aucun appareil actif" to "Réactive un appareil dans la section Déconnexion."
         }
         !live.tracking -> "Pas connecté" to "La mesure démarre dès qu'il se connecte au téléphone."
-        level == null -> "Hors de portée" to "Aucun signal reçu."
+        level == null -> "Aucun signal" to "Rien reçu depuis quelques secondes."
         else -> zone.label to null
     }
 
