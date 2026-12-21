@@ -115,6 +115,24 @@ class ProximityEngineTest {
         assertEquals(Action.NEAR, near.first().second)
     }
 
+    @Test fun rearmedEngineFiresFarAgainAfterTheCooldown() {
+        // The disconnection failed: the headset is still connected and still far
+        val e = ProximityEngine(startedAt = 0, config = plain)
+        assertEquals(listOf(10 to Action.FAR), run(e, 0, 25, -90))
+        assertEquals(10_000L, e.stateSince)
+        e.rearm(25_000)
+        assertEquals(State.NEAR, e.state)
+        assertEquals(listOf(70 to Action.FAR), run(e, 26, 100, -90))
+    }
+
+    @Test fun rearmedAfterARestartFiresWithoutEverComingClose() {
+        // Restarted in FAR with thresholds that the signal never climbs back above
+        val e = ProximityEngine(startedAt = 0, initialState = State.FAR)
+        assertEquals(emptyList<Any>(), run(e, 0, 15, -95))
+        e.rearm(15_000)
+        assertEquals(Action.FAR, run(e, 16, 40, -95).first().second)
+    }
+
     @Test fun configChangesApplyLive() {
         val e = ProximityEngine(startedAt = 0, config = plain.copy(farDwellMs = 3_000))
         assertEquals(listOf(3 to Action.FAR), run(e, 0, 10, -95))

@@ -175,6 +175,12 @@ class BleScanService : Service() {
             // Without a running scan, silence means nothing: the engine only ticks while scanning
             if (t.tracking) {
                 t.engine.config = Settings.engineConfig(d)
+                if (stillConnectedWhileFar(d, t, connected[d.ble], now)) {
+                    t.engine.rearm(now)
+                    t.sawDisconnected = false
+                    Settings.updateDevice(d.ble) { it.copy(awaitingReturn = false) }
+                    EventLog.add("${d.displayName} : toujours connecté, la déconnexion sera retentée")
+                }
                 t.engine.tick(now, d.farDbm)?.let { action ->
                     t.sawDisconnected = false
                     Actions.fire(this, d, action, t.engine.level())
@@ -211,6 +217,22 @@ class BleScanService : Service() {
             return false
         }
         return true
+    }
+
+    /*
+     * FAR fires once, but the disconnection may have failed (Shizuku stopped), or the headset may
+     * have reconnected by itself, or the service may have restarted with "awaiting return" left
+     * from an earlier run. A device that we are supposed to disconnect and that is seen connected
+     * for a while in FAR goes back to NEAR, so that FAR fires again (rate limited by the cooldown).
+     */
+    private fun stillConnectedWhileFar(d: Device, t: Tracker, connected: Boolean?, now: Long): Boolean {
+        if (t.engine.state != ProximityEngine.State.FAR || connected != true) return false
+        if (now - t.engine.stateSince < STILL_CONNECTED_MS) return false
+        return when (Settings.method.value) {
+            Settings.METHOD_SHIZUKU, Settings.METHOD_ROOT -> d.disconnectWhenFar
+            Settings.METHOD_MACRODROID -> true
+            else -> false
+        }
     }
 
     /** Stays FAR for a device that left because of us, so that its return can be detected. */
@@ -382,6 +404,8 @@ class BleScanService : Service() {
         private const val PAUSE_MS = 60 * 60 * 1000L
         private const val HISTORY_MS = 60_000L
         private const val SILENCE_LOG_MS = 5_000L
+        /** A disconnection takes a few seconds to show: wait longer before calling it failed. */
+        private const val STILL_CONNECTED_MS = 15_000L
 
         fun start(context: Context) =
             ContextCompat.startForegroundService(context, Intent(context, BleScanService::class.java))

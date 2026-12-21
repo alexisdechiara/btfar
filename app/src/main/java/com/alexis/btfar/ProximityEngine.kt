@@ -46,6 +46,10 @@ class ProximityEngine(
     var state = initialState
         private set
 
+    /** When [state] was last entered, to give a disconnection time to show. */
+    var stateSince = startedAt
+        private set
+
     private val filter = SignalFilter()
     private val window = ArrayDeque<Int>()
     private var lastSampleAt: Long? = null
@@ -101,7 +105,7 @@ class ProximityEngine(
         if (evidence < needed - 1e-6) return null
         if (lastFarSentAt.let { it != null && now - it < config.farCooldownMs }) return null
         lastFarSentAt = now
-        return enter(State.FAR, Action.FAR)
+        return enter(State.FAR, Action.FAR, now)
     }
 
     private fun tickFar(level: Int, nearLimit: Int, now: Long, seconds: Double): Action? {
@@ -109,10 +113,10 @@ class ProximityEngine(
             evidence = 0.0
             return null
         }
-        if (config.smoothing == Smoothing.OFF) return if (level > nearLimit) enter(State.NEAR, Action.NEAR) else null
+        if (config.smoothing == Smoothing.OFF) return if (level > nearLimit) enter(State.NEAR, Action.NEAR, now) else null
         val needed = NEAR_POINTS * config.smoothing.delayFactor
         collect(level - nearLimit, seconds, needed)
-        return if (evidence < needed - 1e-6) null else enter(State.NEAR, Action.NEAR)
+        return if (evidence < needed - 1e-6) null else enter(State.NEAR, Action.NEAR, now)
     }
 
     private fun collect(beyondDb: Int, seconds: Double, max: Double) {
@@ -123,8 +127,20 @@ class ProximityEngine(
         }.coerceIn(0.0, max)
     }
 
-    private fun enter(next: State, action: Action): Action {
+    /**
+     * Leaves FAR without a NEAR: the device turned out to be still (or again) connected, so the
+     * departure must be able to fire again. The cooldown still applies.
+     */
+    fun rearm(now: Long) {
+        if (state != State.FAR) return
+        state = State.NEAR
+        stateSince = now
+        evidence = 0.0
+    }
+
+    private fun enter(next: State, action: Action, now: Long): Action {
         state = next
+        stateSince = now
         evidence = 0.0
         return action
     }
