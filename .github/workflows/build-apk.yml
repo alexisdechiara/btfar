@@ -24,6 +24,9 @@ jobs:
           java-version: "17"
 
       - uses: android-actions/setup-android@v3
+        with:
+          # Par défaut l'action demande aussi « tools », que Google ne distribue plus
+          packages: platform-tools
 
       - uses: gradle/actions/setup-gradle@v4
 
