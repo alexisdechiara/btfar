@@ -24,6 +24,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.alexis.btfar.CompanionBridge
 import com.alexis.btfar.Device
 import com.alexis.btfar.DeviceNames
 import com.alexis.btfar.R
@@ -141,6 +142,15 @@ fun rememberShizukuStatus(): ShizukuBridge.Status {
     val tick = rememberResumeTick()
     val change by ShizukuBridge.changes.collectAsStateWithLifecycle()
     return remember(tick, change) { ShizukuBridge.status(ctx) }
+}
+
+/** Devices still to be allowed in Android, kept up to date while on screen. */
+@Composable
+fun rememberDevicesToAllow(devices: List<Device>): List<Device> {
+    val ctx = LocalContext.current
+    val tick = rememberResumeTick()
+    val change by CompanionBridge.changes.collectAsStateWithLifecycle()
+    return remember(tick, change, devices) { CompanionBridge.missing(ctx, devices) }
 }
 
 /** How to write a signal level, following the unit and the kind of place chosen by the user. */

@@ -38,7 +38,7 @@ class DeviceTest {
     @Test fun devicesSurviveStorage() {
         val list = listOf(
             Device("AA:AA:AA:AA:AA:AA", "LE_Casque", "BB:BB:BB:BB:BB:BB", "Casque", farDbm = -90, nearDbm = -70, txPower1m = -52, calibrated = true),
-            Device("CC:CC:CC:CC:CC:CC", "Montre", reconnectWhenNear = false, enabled = false, awaitingReturn = true),
+            Device("CC:CC:CC:CC:CC:CC", "Montre", reconnectWhenNear = false, enabled = false, awaitingReturn = true, bestDbm = -51),
         )
         assertEquals(list, Device.listFromJson(Device.listToJson(list)))
         assertEquals(emptyList<Device>(), Device.listFromJson("pas du json"))
@@ -50,6 +50,39 @@ class DeviceTest {
         assertTrue(Distance.estimateMeters(-80, -59, home) > Distance.estimateMeters(-70, -59, home))
         // Walls eat the signal: the same level means a shorter distance
         assertTrue(Distance.estimateMeters(-80, -59, Distance.Place.WALLS.exponentX10) < Distance.estimateMeters(-80, -59, Distance.Place.OPEN.exponentX10))
+    }
+
+    @Test fun unreachableReturnLimitIsReported() {
+        val d = Device("AA:AA:AA:AA:AA:AA", "x", farDbm = -60, nearDbm = -40)
+        assertTrue(d.returnUnlikely) // nothing measured, but almost touching
+        assertNull(d.suggestedNearDbm)
+        assertNull(d.copy(bestDbm = -85).suggestedNearDbm) // only ever measured far: says nothing
+        assertEquals(-54, d.copy(bestDbm = -48).suggestedNearDbm)
+        val fixed = d.copy(bestDbm = -48).withLimits(-60, -54)
+        assertEquals(false, fixed.returnUnlikely)
+        assertEquals(false, d.copy(bestDbm = -30).returnUnlikely) // this one does reach it
+        assertEquals(false, d.copy(reconnectWhenNear = false).returnUnlikely)
+        assertEquals(false, Device("BB:BB:BB:BB:BB:BB", "défaut").returnUnlikely)
+    }
+
+    @Test fun repeatedFailuresTakeOneLine() {
+        var log = listOf(EventLog.Entry(1, "Casque : loin"))
+        repeat(12) { log = EventLog.counted(log, EventLog.Entry(10L + it, "Déconnexion : échec")) }
+        assertEquals(listOf("Déconnexion : échec · ×12", "Casque : loin"), log.map { it.text })
+        assertEquals(21L, log.first().time)
+        assertEquals(3, EventLog.counted(log, EventLog.Entry(30, "Déconnexion : OK")).size)
+    }
+
+    @Test fun shizukuIsReplacedWhereAndroidIsEnough() {
+        assertEquals(Settings.METHOD_COMPANION, Settings.bestMethod(null, true))
+        assertEquals(Settings.METHOD_COMPANION, Settings.bestMethod(Settings.METHOD_SHIZUKU, true))
+        // The user's other choices stay
+        listOf(Settings.METHOD_OFF, Settings.METHOD_ROOT, Settings.METHOD_MACRODROID, Settings.METHOD_COMPANION)
+            .forEach { assertEquals(it, Settings.bestMethod(it, true)) }
+        // Before Android 17 nothing changes
+        assertEquals(Settings.METHOD_SHIZUKU, Settings.bestMethod(Settings.METHOD_SHIZUKU, false))
+        assertEquals(Settings.METHOD_OFF, Settings.bestMethod(null, false))
+        assertEquals(Settings.METHOD_OFF, Settings.bestMethod(Settings.METHOD_COMPANION, false))
     }
 
     @Test fun departureIsRememberedSoTheReturnCanFire() {

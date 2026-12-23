@@ -193,8 +193,17 @@ private fun StatusCard(
                 else -> ZoneShape(Zone.NONE, turning = false, icon = ctx.iconOf(device))
             }
             if (shape != GaugeShape.DIAL) distance()
-            if (level != null) ZonePill(zone, title)
-            else Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            if (level != null) {
+                ZonePill(zone, title)
+                // A disconnected headset is still measured, to notice its return: say which it is
+                when (live.connected) {
+                    true -> if (live.held) "Reconnecté alors qu'il est loin : laissé connecté jusqu'à son retour" else "Connecté au téléphone"
+                    false -> "Déconnecté du téléphone, son retour est surveillé"
+                    null -> null
+                }?.let {
+                    Text(it, style = MaterialTheme.typography.bodyLarge, textAlign = TextAlign.Center, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+                }
+            } else Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Text(title, style = MaterialTheme.typography.headlineSmallEmphasized, textAlign = TextAlign.Center, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
                 detail?.let { Text(it, style = MaterialTheme.typography.bodyLarge, textAlign = TextAlign.Center) }
             }

@@ -8,6 +8,8 @@ import kotlinx.coroutines.flow.StateFlow
 /** Persisted user settings, exposed as flows so the UI and the running service react live. */
 object Settings {
     const val METHOD_OFF = "off"
+    /** Android 17 and later: the user allows the app once per device, see [CompanionBridge]. */
+    const val METHOD_COMPANION = "companion"
     const val METHOD_SHIZUKU = "shizuku"
     const val METHOD_ROOT = "root"
     /** Broadcast only: MacroDroid (or Tasker) performs the disconnection. */
@@ -46,10 +48,12 @@ object Settings {
     private val _farDwellSec = IntPref("farDwellSec", 10)
     private val _cooldownSec = IntPref("cooldownSec", 60)
     private val _windowSize = IntPref("windowSize", 5)
-    private val _lostSec = IntPref("lostSec", 10)
+    private val _lostSec = IntPref("lostSec", 20)
     private val _enabled = BoolPref("enabled", false)
     private val _onlyWhenConnected = BoolPref("onlyWhenConnected", true)
     private val _startOnBoot = BoolPref("startOnBoot", true)
+    private val _respectManual = BoolPref("respectManual", true)
+    private val _slowScanAway = BoolPref("slowScanAway", true)
     private val _pausedUntil = MutableStateFlow(0L)
     private val _devices = MutableStateFlow<List<Device>>(emptyList())
 
@@ -70,13 +74,17 @@ object Settings {
     val enabled: StateFlow<Boolean> = _enabled.flow
     val onlyWhenConnected: StateFlow<Boolean> = _onlyWhenConnected.flow
     val startOnBoot: StateFlow<Boolean> = _startOnBoot.flow
+    /** Leaves alone a device that the user connected again by hand although it is far. */
+    val respectManual: StateFlow<Boolean> = _respectManual.flow
+    /** Measures less often while the only thing awaited is a return. */
+    val slowScanAway: StateFlow<Boolean> = _slowScanAway.flow
     /** Wall-clock time (ms) until which monitoring is paused; 0 = not paused. */
     val pausedUntil: StateFlow<Long> = _pausedUntil
 
     private val strings = listOf(_method, _unit)
     private val enums = listOf(_themeMode, _gaugeShape, _smoothing)
     private val ints = listOf(_farDwellSec, _cooldownSec, _windowSize, _lostSec, _exponentX10)
-    private val bools = listOf(_enabled, _onlyWhenConnected, _startOnBoot)
+    private val bools = listOf(_enabled, _onlyWhenConnected, _startOnBoot, _respectManual, _slowScanAway)
 
     fun init(context: Context) {
         if (::prefs.isInitialized) return
@@ -89,8 +97,21 @@ object Settings {
         _pausedUntil.value = prefs.getLong("pausedUntil", 0L)
         // Version 1 stored a boolean for Shizuku
         if (!prefs.contains("method") && prefs.getBoolean("useShizuku", false)) setMethod(METHOD_SHIZUKU)
+        val chosen = method.value.takeIf { prefs.contains("method") }
+        val best = bestMethod(chosen, CompanionBridge.supported(context))
+        if (best != method.value) setMethod(best)
         val stored = prefs.getString("devices", null)
         if (stored != null) _devices.value = Device.listFromJson(stored) else migrateSingleHeadset()
+    }
+
+    /**
+     * Since Android 17 the app needs no helper: it is the default there, and replaces Shizuku, which
+     * had to be started again after every reboot. The other choices of the user ([chosen]) are kept.
+     */
+    fun bestMethod(chosen: String?, companionSupported: Boolean): String = when {
+        companionSupported && (chosen == null || chosen == METHOD_SHIZUKU) -> METHOD_COMPANION
+        !companionSupported && chosen == METHOD_COMPANION -> METHOD_OFF
+        else -> chosen ?: METHOD_OFF
     }
 
     /** Earlier versions knew a single headset, stored as separate keys. */
@@ -155,14 +176,20 @@ object Settings {
     fun setEnabled(value: Boolean) = put(_enabled, value)
     fun setOnlyWhenConnected(value: Boolean) = put(_onlyWhenConnected, value)
     fun setStartOnBoot(value: Boolean) = put(_startOnBoot, value)
+    fun setRespectManual(value: Boolean) = put(_respectManual, value)
+    fun setSlowScanAway(value: Boolean) = put(_slowScanAway, value)
     fun setPausedUntil(value: Long) {
         _pausedUntil.value = value
         prefs.edit().putLong("pausedUntil", value).apply()
     }
 
     fun resetAdvanced() {
-        setFarDwellSec(10); setCooldownSec(60); setWindowSize(5); setLostSec(10); setSmoothing(Smoothing.NORMAL)
+        setFarDwellSec(10); setCooldownSec(60); setWindowSize(5); setLostSec(20); setSmoothing(Smoothing.NORMAL)
     }
+
+    /** True when the app itself disconnects and reconnects, rather than nobody or another app. */
+    fun appDisconnects(method: String): Boolean =
+        method == METHOD_COMPANION || method == METHOD_SHIZUKU || method == METHOD_ROOT
 
     fun engineConfig(device: Device) = EngineConfig(
         smoothing = smoothing.value,

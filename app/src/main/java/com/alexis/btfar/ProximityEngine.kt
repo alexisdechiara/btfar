@@ -16,6 +16,10 @@ import kotlin.math.roundToInt
  *   if the signal was already fading (halfway between both limits). Seen on a real headset: with
  *   the phone idle it can stay silent for more than 10 s at less than 1 m, which must not
  *   disconnect it.
+ * - Nothing is decided before three samples in a row (after a start or a silence): a single stray
+ *   value such as -1 dBm was seen to announce a return.
+ * - A device that the user connected again by hand is left alone ([hold]) until it has been back
+ *   above the threshold.
  * - FAR is rate limited to one send per farCooldownMs. While the cooldown blocks it, the
  *   condition stays pending and is retried on the next tick.
  * - NEAR fires only after a FAR, when the level climbs above threshold + nearHysteresisDb
@@ -28,13 +32,13 @@ data class EngineConfig(
     /** Only used with [smoothing] off. */
     val windowSize: Int = 5,
     val farDwellMs: Long = 10_000,
-    val lostAfterMs: Long = 10_000,
+    val lostAfterMs: Long = 20_000,
     val farCooldownMs: Long = 60_000,
     val nearHysteresisDb: Int = 10,
 )
 
 class ProximityEngine(
-    private val startedAt: Long,
+    private var startedAt: Long,
     /** Replaced live when the user changes the advanced settings. */
     var config: EngineConfig = EngineConfig(),
     /** FAR when resuming after the app disconnected the device, so that NEAR can still fire. */
@@ -58,13 +62,40 @@ class ProximityEngine(
 
     /** Points in favour of leaving the current state, in dB x seconds. */
     private var evidence = 0.0
+    private var samples = 0
+    private var settled = false
+
+    /** True from [hold] until the device has been back: FAR cannot fire. */
+    var held = false
+        private set
+
+    /** Enough samples in a row to rely on [level]. */
+    val reliable: Boolean get() = samples >= SignalFilter.MIN_VALUES
+
+    /** Forgets the measurements when the scan starts again, but not the last departure nor [held]. */
+    fun restart(now: Long, initialState: State) {
+        startedAt = now
+        stateSince = now
+        state = if (held) State.NEAR else initialState
+        lastSampleAt = null
+        lastTickAt = null
+        evidence = 0.0
+        clearSamples()
+    }
+
+    private fun clearSamples() {
+        window.clear()
+        filter.reset()
+        samples = 0
+        settled = false
+    }
 
     fun onSample(rssi: Int, now: Long) {
         // Samples older than the loss delay no longer describe the current distance
         if (isLost(now)) {
-            window.clear()
-            filter.reset()
+            clearSamples()
         }
+        samples++
         // Both are always fed, so switching the smoothing on or off takes effect at once
         filter.add(rssi, now, config.smoothing)
         window.addLast(rssi)
@@ -89,6 +120,7 @@ class ProximityEngine(
         lastTickAt = now
         val level = level() ?: return null
         val nearLimit = farThresholdDbm + config.nearHysteresisDb
+        if (held) return tickHeld(level, farThresholdDbm, now, seconds)
         return if (state == State.FAR) tickFar(level, nearLimit, now, seconds) else tickNear(level, farThresholdDbm, nearLimit, now, seconds)
     }
 
@@ -102,7 +134,7 @@ class ProximityEngine(
             collect(farLimit - level, seconds, needed)
         }
         // The tolerance absorbs rounding: ten steps of one second are exactly ten seconds
-        if (evidence < needed - 1e-6) return null
+        if (evidence < needed - 1e-6 || !reliable) return null
         if (lastFarSentAt.let { it != null && now - it < config.farCooldownMs }) return null
         lastFarSentAt = now
         return enter(State.FAR, Action.FAR, now)
@@ -113,13 +145,33 @@ class ProximityEngine(
             evidence = 0.0
             return null
         }
-        if (config.smoothing == Smoothing.OFF) return if (level > nearLimit) enter(State.NEAR, Action.NEAR, now) else null
+        if (config.smoothing == Smoothing.OFF) return if (level > nearLimit && reliable) enter(State.NEAR, Action.NEAR, now) else null
         val needed = NEAR_POINTS * config.smoothing.delayFactor
         collect(level - nearLimit, seconds, needed)
-        return if (evidence < needed - 1e-6) null else enter(State.NEAR, Action.NEAR, now)
+        return if (evidence < needed - 1e-6 || !reliable) null else enter(State.NEAR, Action.NEAR, now)
+    }
+
+    /** Back within the limits for a few seconds: from now on a departure counts again. */
+    private fun tickHeld(level: Int, farLimit: Int, now: Long, seconds: Double): Action? {
+        if (isLost(now)) {
+            evidence = 0.0
+            return null
+        }
+        collect(level - farLimit, seconds, HELD_POINTS.toDouble())
+        if (evidence >= HELD_POINTS - 1e-6 && reliable) {
+            held = false
+            stateSince = now
+            evidence = 0.0
+        }
+        return null
     }
 
     private fun collect(beyondDb: Int, seconds: Double, max: Double) {
+        // What the very first values said only stands if the level still agrees once reliable
+        if (reliable && !settled) {
+            settled = true
+            if (beyondDb <= 0) evidence = 0.0
+        }
         evidence = when {
             config.smoothing != Smoothing.OFF -> evidence + beyondDb.coerceIn(-MAX_DB, MAX_DB) * seconds
             beyondDb > 0 -> evidence + MARGIN_DB * seconds
@@ -138,6 +190,14 @@ class ProximityEngine(
         evidence = 0.0
     }
 
+    /** The user connected it again while it was far: no departure until it has been back. */
+    fun hold(now: Long) {
+        state = State.NEAR
+        stateSince = now
+        evidence = 0.0
+        held = true
+    }
+
     private fun enter(next: State, action: Action, now: Long): Action {
         state = next
         stateSince = now
@@ -152,6 +212,8 @@ class ProximityEngine(
         const val MAX_DB = 8
         /** Three seconds at [MAX_DB] above the near limit. */
         const val NEAR_POINTS = 24
+        /** Five seconds at 6 dB within the limit. */
+        const val HELD_POINTS = 30
         const val MAX_STEP_MS = 2_000L
     }
 }

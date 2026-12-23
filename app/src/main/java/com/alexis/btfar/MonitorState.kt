@@ -19,6 +19,8 @@ object MonitorState {
         val lost: Boolean = false,
         val state: ProximityEngine.State = ProximityEngine.State.UNKNOWN,
         val connected: Boolean? = null,
+        /** Connected again by hand while far: left alone until it has been back. */
+        val held: Boolean = false,
         val points: List<Point> = emptyList(),
     ) {
         /** Current level, or null when there is nothing trustworthy to show. */

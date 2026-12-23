@@ -24,7 +24,19 @@ data class Device(
     val enabled: Boolean = true,
     /** True once it went away because of us: keep scanning so that its return is noticed. */
     val awaitingReturn: Boolean = false,
+    /** Strongest steady level measured while connected; null until known. */
+    val bestDbm: Int? = null,
 ) {
+    /** [bestDbm], once it was measured close enough to say something about the return limit. */
+    private val knownBest: Int? get() = bestDbm?.takeIf { it - RETURN_MARGIN_DB >= farDbm + MIN_GAP_DB }
+
+    /** True when the return limit asks for a stronger signal than this device usually gives. */
+    val returnUnlikely: Boolean
+        get() = reconnectWhenNear && (knownBest?.let { nearDbm > it - MIN_GAP_DB } ?: (nearDbm > TOUCHING_DBM))
+
+    /** A return limit that this device does reach, when it was measured. */
+    val suggestedNearDbm: Int? get() = if (returnUnlikely) knownBest?.let { it - RETURN_MARGIN_DB } else null
+
     /** Address to connect or disconnect: the paired one if known, else the BLE one. */
     val target: String get() = audioMac.ifBlank { ble }
     val displayName: String get() = DeviceNames.display(name).ifBlank { "Appareil" }
@@ -42,6 +54,7 @@ data class Device(
         .put("txPower1m", txPower1m).put("calibrated", calibrated)
         .put("disconnectWhenFar", disconnectWhenFar).put("reconnectWhenNear", reconnectWhenNear)
         .put("enabled", enabled).put("awaitingReturn", awaitingReturn)
+        .put("bestDbm", bestDbm)
 
     companion object {
         const val DEFAULT_FAR_DBM = -85
@@ -51,6 +64,10 @@ data class Device(
         /** About what a real headset gives against the phone. */
         const val MAX_DBM = -40
         const val MIN_GAP_DB = 3
+        /** Room left under the best level, so that a return does not need the very same spot. */
+        const val RETURN_MARGIN_DB = 6
+        /** Above this, a headset has to be almost against the phone. */
+        const val TOUCHING_DBM = -47
 
         fun fromJson(o: JSONObject) = Device(
             ble = o.getString("ble"),
@@ -63,6 +80,7 @@ data class Device(
             reconnectWhenNear = o.optBoolean("reconnectWhenNear", true),
             enabled = o.optBoolean("enabled", true),
             awaitingReturn = o.optBoolean("awaitingReturn", false),
+            bestDbm = if (o.has("bestDbm")) o.getInt("bestDbm") else null,
         ).withLimits(o.optInt("farDbm", DEFAULT_FAR_DBM), o.optInt("nearDbm", DEFAULT_NEAR_DBM))
 
         fun listToJson(devices: List<Device>): String = JSONArray(devices.map { it.toJson() }).toString()

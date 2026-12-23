@@ -44,7 +44,8 @@ import java.util.Date
  */
 class BleScanService : Service() {
     /** Live measurements of one device, kept while the service runs. */
-    private class Tracker(var engine: ProximityEngine) {
+    private class Tracker(val engine: ProximityEngine) {
+        val link = LinkWatch()
         var tracking = false
         var lastRssi: Int? = null
         var lastRssiAt = 0L
@@ -62,11 +63,12 @@ class BleScanService : Service() {
     private val trackers = mutableMapOf<String, Tracker>()
     private var scanner: BluetoothLeScanner? = null
     private var scanned: Set<String> = emptySet()
+    private var scannedSlowly = false
     private var lastStartAttempt = -10_000L
     private var problem: MonitorState.Problem? = null
     private var watcher: ConnectionWatcher? = null
     private var lastNotificationKey = ""
-    private var shizukuWarningShown = false
+    private var methodWarningShown = false
 
     private val callback = object : ScanCallback() {
         override fun onScanResult(callbackType: Int, result: ScanResult) {
@@ -157,15 +159,19 @@ class BleScanService : Service() {
 
         val connected = devices.associate { it.ble to watcher?.isConnected(it.target) }
         val wanted = devices.filter { d ->
-            val tracker = trackers.getOrPut(d.ble) { Tracker(newEngine(d, now)) }
-            val awaiting = stillAwaiting(d, tracker, connected[d.ble])
+            val tracker = trackers.getOrPut(d.ble) {
+                // A departure from before a restart of the service still counts as ours
+                Tracker(newEngine(d, now)).also { if (d.awaitingReturn) it.link.onDeparture() }
+            }
+            val held = followLink(d, tracker, connected[d.ble], now)
+            val awaiting = !held && stillAwaiting(d, tracker, connected[d.ble])
             !Settings.onlyWhenConnected.value || connected[d.ble] != false || awaiting
         }
 
         val mode = when {
             paused -> MonitorState.Mode.PAUSED
             devices.isNotEmpty() && wanted.isEmpty() -> MonitorState.Mode.WAITING_DEVICE
-            else -> if (ensureScanning(wanted, adapter, now)) MonitorState.Mode.SCANNING else MonitorState.Mode.ERROR
+            else -> if (ensureScanning(wanted, adapter, now, slowly = onlyReturnsAwaited(wanted, connected))) MonitorState.Mode.SCANNING else MonitorState.Mode.ERROR
         }
         if (mode != MonitorState.Mode.SCANNING) stopScan()
 
@@ -179,19 +185,20 @@ class BleScanService : Service() {
                     t.engine.rearm(now)
                     t.sawDisconnected = false
                     Settings.updateDevice(d.ble) { it.copy(awaitingReturn = false) }
-                    EventLog.add("${d.displayName} : toujours connecté, la déconnexion sera retentée")
+                    Actions.retry(d)
                 }
                 t.engine.tick(now, d.farDbm)?.let { action ->
                     t.sawDisconnected = false
+                    if (action == ProximityEngine.Action.FAR) t.link.onDeparture() else t.link.onReturn()
                     Actions.fire(this, d, action, t.engine.level())
                 }
             }
+            learnBest(d, t, connected[d.ble], now)
             d.ble to snapshot(t, connected[d.ble], now)
         }
         val snapshot = MonitorState.Snapshot(mode, if (mode == MonitorState.Mode.ERROR) problem else null, snapshots)
         MonitorState.publish(snapshot)
-        updateNotification(snapshot, devices, pausedUntil)
-        checkShizuku()
+        updateNotification(snapshot, devices, pausedUntil, methodReady = checkMethod(devices))
         return mode
     }
 
@@ -203,9 +210,33 @@ class BleScanService : Service() {
         while (t.points.isNotEmpty() && now - t.points.first().time > HISTORY_MS) t.points.removeFirst()
         return MonitorState.DeviceSnapshot(
             tracking = t.tracking, lastRssi = t.lastRssi, averageRssi = average, lost = lost,
-            state = t.engine.state, connected = connected, points = t.points.toList(),
+            state = t.engine.state, connected = connected, held = t.engine.held, points = t.points.toList(),
         )
     }
+
+    /** Notices a connection made by the user while far; returns true when it has just happened. */
+    private fun followLink(d: Device, t: Tracker, connected: Boolean?, now: Long): Boolean {
+        if (connected == false) Actions.stopRetrying(d)
+        if (!t.link.connectedByHand(connected, now) || !Settings.respectManual.value) return false
+        t.engine.hold(now)
+        t.sawDisconnected = false
+        Settings.updateDevice(d.ble) { it.copy(awaitingReturn = false) }
+        EventLog.add("${d.displayName} : reconnecté alors qu'il est loin, laissé connecté jusqu'à son retour")
+        return true
+    }
+
+    /** Remembers the strongest steady level, to tell when the return limit cannot be reached. */
+    private fun learnBest(d: Device, t: Tracker, connected: Boolean?, now: Long) {
+        val level = t.engine.level() ?: return
+        if (!t.tracking || connected != true || !t.engine.reliable || t.engine.isLost(now)) return
+        if (level > (d.bestDbm ?: Int.MIN_VALUE)) Settings.updateDevice(d.ble) { it.copy(bestDbm = level) }
+    }
+
+    /** Nothing is urgent while every device is disconnected and well below its return limit. */
+    private fun onlyReturnsAwaited(devices: List<Device>, connected: Map<String, Boolean?>): Boolean =
+        Settings.slowScanAway.value && devices.isNotEmpty() && devices.all { d ->
+            connected[d.ble] == false && (trackers[d.ble]?.engine?.level() ?: Device.MIN_DBM) <= d.nearDbm - RETURN_SOON_DB
+        }
 
     /** Stops waiting once the device is back for good (reconnected by us or by hand). */
     private fun stillAwaiting(d: Device, t: Tracker, connected: Boolean?): Boolean {
@@ -228,22 +259,18 @@ class BleScanService : Service() {
     private fun stillConnectedWhileFar(d: Device, t: Tracker, connected: Boolean?, now: Long): Boolean {
         if (t.engine.state != ProximityEngine.State.FAR || connected != true) return false
         if (now - t.engine.stateSince < STILL_CONNECTED_MS) return false
-        return when (Settings.method.value) {
-            Settings.METHOD_SHIZUKU, Settings.METHOD_ROOT -> d.disconnectWhenFar
-            Settings.METHOD_MACRODROID -> true
-            else -> false
-        }
+        val method = Settings.method.value
+        return if (Settings.appDisconnects(method)) d.disconnectWhenFar else method == Settings.METHOD_MACRODROID
     }
 
+    private fun newEngine(d: Device, now: Long) = ProximityEngine(now, Settings.engineConfig(d), initialState(d))
+
     /** Stays FAR for a device that left because of us, so that its return can be detected. */
-    private fun newEngine(d: Device, now: Long) = ProximityEngine(
-        startedAt = now,
-        config = Settings.engineConfig(d),
-        initialState = if (d.awaitingReturn) ProximityEngine.State.FAR else ProximityEngine.State.UNKNOWN,
-    )
+    private fun initialState(d: Device) =
+        if (d.awaitingReturn) ProximityEngine.State.FAR else ProximityEngine.State.UNKNOWN
 
     /** Returns true when a scan covering at least one of [devices] is running. */
-    private fun ensureScanning(devices: List<Device>, adapter: BluetoothAdapter?, now: Long): Boolean {
+    private fun ensureScanning(devices: List<Device>, adapter: BluetoothAdapter?, now: Long, slowly: Boolean): Boolean {
         if (devices.isEmpty()) {
             problem = MonitorState.Problem.NO_DEVICE
             return false
@@ -253,7 +280,9 @@ class BleScanService : Service() {
             return false
         }
         val addresses = devices.map { it.ble }.toSet()
-        if (scanner != null && scanned == addresses) return true
+        // Slowing down can wait; a device that comes closer cannot
+        val paceIsRight = slowly == scannedSlowly || (slowly && now - lastStartAttempt < SLOW_DOWN_MS)
+        if (scanner != null && scanned == addresses && paceIsRight) return true
         // Android allows only 5 scan starts per 30 s: never restart faster than every 5 s. Until
         // then the current scan, if any, goes on for the devices it already covers.
         if (now - lastStartAttempt < 5_000) return scanner != null
@@ -264,13 +293,13 @@ class BleScanService : Service() {
         // Fresh measurements for the devices that were not being scanned
         devices.filter { it.ble !in alreadyScanned }.forEach { d ->
             trackers[d.ble]?.let {
-                it.engine = newEngine(d, now)
+                it.engine.restart(now, initialState(d))
                 it.lastRssi = null
             }
         }
         val filters = addresses.map { ScanFilter.Builder().setDeviceAddress(it).build() }
         val settings = ScanSettings.Builder()
-            .setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY)
+            .setScanMode(if (slowly) ScanSettings.SCAN_MODE_BALANCED else ScanSettings.SCAN_MODE_LOW_LATENCY)
             .setCallbackType(ScanSettings.CALLBACK_TYPE_ALL_MATCHES)
             .build()
         return try {
@@ -281,6 +310,7 @@ class BleScanService : Service() {
             s.startScan(filters, settings, callback)
             scanner = s
             scanned = addresses
+            scannedSlowly = slowly
             problem = null
             true
         } catch (_: SecurityException) {
@@ -331,16 +361,17 @@ class BleScanService : Service() {
             }
             .build()
 
-    private fun updateNotification(s: MonitorState.Snapshot, devices: List<Device>, pausedUntil: Long) {
+    private fun updateNotification(s: MonitorState.Snapshot, devices: List<Device>, pausedUntil: Long, methodReady: Boolean) {
         val unit = RangeUnit.entries.firstOrNull { it.name == Settings.unit.value } ?: RangeUnit.METERS
         fun level(d: Device): String {
             val snap = s.of(d)
             return when {
                 !snap.tracking -> "déconnecté"
-                else -> snap.level?.let { d.formatLevel(it, unit, Settings.exponentX10.value) } ?: "aucun signal"
+                else -> (snap.level?.let { d.formatLevel(it, unit, Settings.exponentX10.value) } ?: "aucun signal") +
+                    if (snap.connected == false) " (déconnecté)" else ""
             }
         }
-        val (title, text) = when (s.mode) {
+        val (title, level) = when (s.mode) {
             MonitorState.Mode.PAUSED ->
                 "Surveillance en pause" to "Reprise à ${DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(pausedUntil))}"
             MonitorState.Mode.WAITING_DEVICE -> "En attente de connexion" to devices.joinToString { it.displayName }
@@ -354,6 +385,8 @@ class BleScanService : Service() {
             else -> if (devices.size == 1) devices[0].displayName to level(devices[0])
             else "${devices.size} appareils surveillés" to devices.joinToString(" · ") { "${it.displayName} ${level(it)}" }
         }
+        // The alert can be swiped away: this one stays as long as nothing can be disconnected
+        val text = if (methodReady) level else "Déconnexion impossible · $level"
         val key = "$title|$text|${s.mode}"
         if (key == lastNotificationKey) return
         lastNotificationKey = key
@@ -361,28 +394,37 @@ class BleScanService : Service() {
             .notify(NOTIFICATION_ID, buildNotification(title, text, s.mode == MonitorState.Mode.PAUSED))
     }
 
-    /** Shizuku stops at every reboot: warn once instead of failing silently at the next FAR. */
-    private fun checkShizuku() {
+    /**
+     * Warns once when the chosen method cannot work (Shizuku stops at every reboot, a device may not
+     * be allowed yet) instead of failing silently at the next departure. Returns true when it can.
+     */
+    private fun checkMethod(devices: List<Device>): Boolean {
         val nm = getSystemService(NotificationManager::class.java)
-        val ready = Settings.method.value != Settings.METHOD_SHIZUKU ||
-            ShizukuBridge.status(this) == ShizukuBridge.Status.READY
-        if (ready) {
-            if (shizukuWarningShown) nm.cancel(ALERT_ID)
-            shizukuWarningShown = false
-            return
+        val problem = when (Settings.method.value) {
+            Settings.METHOD_SHIZUKU ->
+                if (ShizukuBridge.status(this) == ShizukuBridge.Status.READY) null else "Shizuku n'est pas prêt"
+            Settings.METHOD_COMPANION -> CompanionBridge.missing(this, devices).takeIf { it.isNotEmpty() }
+                ?.let { list -> "À autoriser : ${list.joinToString { it.displayName }}" }
+            else -> null
         }
-        if (shizukuWarningShown) return
-        shizukuWarningShown = true
+        if (problem == null) {
+            if (methodWarningShown) nm.cancel(ALERT_ID)
+            methodWarningShown = false
+            return true
+        }
+        if (methodWarningShown) return false
+        methodWarningShown = true
         nm.notify(
             ALERT_ID,
             NotificationCompat.Builder(this, ALERT_CHANNEL_ID)
                 .setSmallIcon(android.R.drawable.stat_sys_warning)
-                .setContentTitle("Shizuku n'est pas prêt")
-                .setContentText("La déconnexion automatique ne marchera pas. Touche pour suivre le guide.")
+                .setContentTitle(problem)
+                .setContentText("La déconnexion automatique ne marchera pas. Touche pour ouvrir l'app, onglet Appareils.")
                 .setContentIntent(openAppPending())
                 .setAutoCancel(true)
                 .build(),
         )
+        return false
     }
 
     override fun onDestroy() {
@@ -406,6 +448,10 @@ class BleScanService : Service() {
         private const val SILENCE_LOG_MS = 5_000L
         /** A disconnection takes a few seconds to show: wait longer before calling it failed. */
         private const val STILL_CONNECTED_MS = 15_000L
+        /** Closer than this to the return limit, the return may be a matter of seconds. */
+        private const val RETURN_SOON_DB = 10
+        /** Keeps the full pace a while after each start, so that the scan does not restart in a loop. */
+        private const val SLOW_DOWN_MS = 30_000L
 
         fun start(context: Context) =
             ContextCompat.startForegroundService(context, Intent(context, BleScanService::class.java))

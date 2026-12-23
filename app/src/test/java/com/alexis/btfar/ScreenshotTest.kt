@@ -196,6 +196,18 @@ class ScreenshotTest {
         shoot("8-appareil-dbm-clair", dark = false) { DeviceScreen(headset, {}) }
     }
 
+    @Test fun deviceReturnUnlikely() {
+        Settings.setUnit(RangeUnit.DBM)
+        Settings.updateDevice(headset.ble) { it.withLimits(-60, -40) }
+        shoot("8b-appareil-retour-improbable") { DeviceScreen(Settings.devices.value.first { it.ble == headset.ble }, {}) }
+    }
+
+    @Test fun deviceReturnSuggestion() {
+        Settings.setUnit(RangeUnit.DBM)
+        Settings.updateDevice(headset.ble) { it.withLimits(-60, -40).copy(bestDbm = -48) }
+        shoot("8c-appareil-retour-propose") { DeviceScreen(Settings.devices.value.first { it.ble == headset.ble }, {}) }
+    }
+
     @Test fun settings() = shoot("9-reglages", content = tab(Tab.SETTINGS) { SettingsScreen(AppActions()) })
 
     @Test fun settingsLargeFont() = shoot("10-reglages-texte-200", fontScale = 2f, content = tab(Tab.SETTINGS) { SettingsScreen(AppActions()) })

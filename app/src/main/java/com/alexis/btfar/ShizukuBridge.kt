@@ -15,7 +15,6 @@ import rikka.shizuku.Shizuku
 /** App-side client: binds the shell-privileged [HeadsetControlService] through Shizuku. */
 object ShizukuBridge {
     enum class Status { NOT_INSTALLED, NOT_RUNNING, NO_PERMISSION, READY }
-    enum class Op { DISCONNECT, CONNECT }
 
     private const val PERMISSION_REQUEST = 4242
     private const val SHIZUKU_PACKAGE = "moe.shizuku.privileged.api"
@@ -67,7 +66,7 @@ object ShizukuBridge {
     }
 
     /** Runs [op] on the headset [mac]; [onResult] is called on the main thread. */
-    fun run(context: Context, op: Op, mac: String, onResult: (String) -> Unit) {
+    fun run(context: Context, op: LinkOp, mac: String, onResult: (String) -> Unit) {
         if (status(context) != Status.READY) {
             onResult("Shizuku indisponible")
             return
@@ -94,11 +93,11 @@ object ShizukuBridge {
         }
     }
 
-    private fun exec(c: IHeadsetControl, op: Op, mac: String, onResult: (String) -> Unit) {
+    private fun exec(c: IHeadsetControl, op: LinkOp, mac: String, onResult: (String) -> Unit) {
         // Binder call into another process: keep it off the main thread
         Thread {
             val r = try {
-                if (op == Op.DISCONNECT) c.disconnect(mac) else c.connect(mac)
+                if (op == LinkOp.DISCONNECT) c.disconnect(mac) else c.connect(mac)
             } catch (t: Throwable) {
                 "erreur : ${t.message}"
             }

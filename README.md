@@ -14,7 +14,7 @@ Le nom cache « dBm », l'unité du signal, dans « bémol ». Anciennement « B
 
 - **Distance** : distance de chaque appareil, sa place entre ses limites, signal des 60 dernières secondes,
   activité récente et historique complet. Lancer, mettre en pause une heure, arrêter.
-- **Appareils** : les appareils surveillés et la méthode utilisée (Shizuku, MacroDroid, root ou aucune), avec un
+- **Appareils** : les appareils surveillés et la méthode utilisée (Android, Shizuku, MacroDroid, root ou aucune), avec un
   guide pas à pas. Chaque appareil a ses propres limites, ses actions, son calibrage et un essai sans bouger.
 - **Réglages** : autorisations, mètres ou dBm, type de lieu, thème auto, clair ou sombre, affichage, économie de batterie, relance au démarrage, tuile des
   réglages rapides, lissage et délais.
@@ -46,9 +46,13 @@ type de lieu ne modifie pas le déclenchement.
   déplacements.
 - Départ : signal sous la limite « loin » (défaut -85 dBm) pendant environ 10 s. Chaque seconde compte selon l'écart à
   la limite : 8 s si l'appareil est nettement trop loin, plus longtemps s'il est juste à la limite.
-- Un appareil muet pendant 10 s n'est considéré parti que si son signal faiblissait déjà.
+- Un appareil muet pendant 20 s n'est considéré parti que si son signal faiblissait déjà.
 - Retour : signal au-dessus de la limite « proche » (défaut -75 dBm) pendant quelques secondes, après un départ.
-- Un départ au plus toutes les 60 s par appareil.
+- Rien n'est décidé avant trois mesures de suite, au démarrage comme après un silence.
+- Un départ au plus toutes les 60 s par appareil. Si l'appareil reste connecté, la déconnexion est retentée.
+- Un appareil reconnecté à la main alors qu'il est loin est laissé tranquille jusqu'à son retour (réglable).
+- Après un départ, la mesure ralentit tant que l'appareil n'approche pas de sa limite de retour (réglable).
+- L'app prévient quand la limite de retour dépasse le meilleur signal mesuré, et en propose une autre.
 - Avec « Seulement si l'appareil est connecté », la mesure continue après un départ pour détecter le retour.
 
 Les délais et le lissage se règlent dans Réglages > Réactivité. Le lissage peut être renforcé (« Fort ») ou coupé
@@ -64,7 +68,11 @@ Sur 10 h simulées, avec un appareil immobile 4 dB au-dessus de la limite (`Smoo
 
 ## Méthodes de déconnexion
 
-Android n'offre pas d'API publique pour déconnecter un appareil Bluetooth.
+- **Android** (Android 17 et plus, recommandé) : `BluetoothDevice.disconnect()` / `connect()` sont publiques pour une app
+  associée à l'appareil (Companion Device Manager). Une fenêtre système à accepter une fois par appareil ; rien à
+  installer, et l'autorisation survit aux redémarrages. Choisie d'office, elle remplace Shizuku, qui n'est plus proposé.
+
+Avant Android 17, aucune API publique ne le permet :
 
 - **Shizuku** : `BluetoothDevice.disconnect()` / `connect()` sont appelés par réflexion dans un processus lancé par
   Shizuku, qui détient `BLUETOOTH_PRIVILEGED`. Shizuku est à relancer après chaque redémarrage du téléphone.

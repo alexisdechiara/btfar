@@ -3,6 +3,9 @@ package com.alexis.btfar.ui
 import android.content.ClipData
 import android.content.Context
 import android.provider.Settings as AndroidSettings
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.IntentSenderRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -23,7 +26,11 @@ import androidx.compose.material3.SegmentedListItem
 import androidx.compose.material3.Text
 import androidx.compose.material3.toShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.ClipEntry
@@ -33,6 +40,8 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import com.alexis.btfar.Actions
+import com.alexis.btfar.CompanionBridge
+import com.alexis.btfar.Device
 import com.alexis.btfar.R
 import com.alexis.btfar.ShizukuBridge
 import kotlinx.coroutines.launch
@@ -75,6 +84,27 @@ private fun StepItem(shapes: ListItemShapes, number: Int, title: String, done: B
 @Composable
 private fun StepButton(text: String, onClick: () -> Unit) =
     FilledTonalButton(onClick = onClick, shapes = ButtonDefaults.shapes()) { Text(text) }
+
+/** One system dialog per device: Android then lets the app disconnect and reconnect it. */
+@Composable
+fun CompanionGuide(devices: List<Device>) {
+    val ctx = LocalContext.current
+    var error by remember { mutableStateOf<String?>(null) }
+    val dialog = rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) {}
+    ItemGroup(
+        *devices.toItems { d, shapes ->
+            ActionItem(shapes, "Autoriser ${d.displayName}", "Android demande de confirmer, une seule fois.", ctx.iconOf(d)) {
+                error = null
+                CompanionBridge.associate(
+                    ctx, d.target,
+                    onDialog = { dialog.launch(IntentSenderRequest.Builder(it).build()) },
+                    onError = { error = it },
+                )
+            }
+        },
+        error?.let { text -> { shapes -> InfoItem(shapes, "L'autorisation a échoué", "$text. Allume l'appareil, vérifie qu'il est appairé, puis réessaie.", R.drawable.ic_warning) } },
+    )
+}
 
 /*
  * Step-by-step Shizuku setup. Every step is checked live (re-evaluated when the user comes back

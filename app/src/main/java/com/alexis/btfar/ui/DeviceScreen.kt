@@ -27,6 +27,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.alexis.btfar.Actions
+import com.alexis.btfar.CompanionBridge
 import com.alexis.btfar.Device
 import com.alexis.btfar.EventLog
 import com.alexis.btfar.MonitorState
@@ -48,6 +49,7 @@ fun DeviceScreen(device: Device, onBack: () -> Unit) {
     val events by EventLog.entries.collectAsStateWithLifecycle()
     val format = rememberLevelFormat()
     val level = snapshot.of(device).level
+    val toAllow = rememberDevicesToAllow(listOf(device))
     var calibrating by remember { mutableStateOf(false) }
     var pairing by remember { mutableStateOf(false) }
     var removing by remember { mutableStateOf(false) }
@@ -72,6 +74,7 @@ fun DeviceScreen(device: Device, onBack: () -> Unit) {
             TextButton(onClick = {
                 EventLog.add("${device.displayName} retiré")
                 onBack()
+                CompanionBridge.forget(ctx, device.target)
                 Settings.removeDevice(device.ble)
             }) { Text("Retirer", color = MaterialTheme.colorScheme.error) }
         },
@@ -81,6 +84,21 @@ fun DeviceScreen(device: Device, onBack: () -> Unit) {
     AppScreen(device.displayName, onBack) {
         item { SectionHeader("Limites") }
         item { LimitsCard(device, level, format) }
+        if (device.returnUnlikely) item {
+            val near = device.suggestedNearDbm
+            ItemGroup({
+                if (near != null) ActionItem(
+                    it, "Son retour risque de ne pas être vu",
+                    "Son meilleur signal est ${device.bestDbm} dBm, sous ta limite de retour. Touche pour la mettre à ${format.of(device, near)}.",
+                    R.drawable.ic_warning, trailing = R.drawable.ic_check,
+                ) { edit { d -> d.withLimits(d.farDbm, near) } }
+                else InfoItem(
+                    it, "Son retour risque de ne pas être vu",
+                    "À ${device.nearDbm} dBm, il faut presque coller l'appareil au téléphone. Garde-le connecté près de toi un instant : l'app proposera une limite adaptée.",
+                    R.drawable.ic_warning,
+                )
+            })
+        }
         item {
             ItemGroup({
                 ActionItem(
@@ -98,6 +116,7 @@ fun DeviceScreen(device: Device, onBack: () -> Unit) {
                 { s -> SwitchItem(s, "Reconnecter quand il revient", "Sous ${format.of(device, device.nearDbm)}, s'il était parti", R.drawable.ic_link, device.reconnectWhenNear) { v -> edit { it.copy(reconnectWhenNear = v) } } },
             )
         }
+        if (method == Settings.METHOD_COMPANION && toAllow.isNotEmpty()) item { CompanionGuide(toAllow) }
         if (method == Settings.METHOD_OFF) item { Footnote("Aucune méthode n'est choisie : ces actions ne feront rien. Choisis-en une dans Appareils.") }
         if (method == Settings.METHOD_MACRODROID) item { Footnote("Avec MacroDroid, ce sont tes macros qui décident, pas ces deux interrupteurs.") }
 

@@ -72,8 +72,8 @@ class ProximityEngineTest {
     }
 
     @Test fun silenceOfAFadingSignalCountsAsFar() {
-        assertEquals(15, farAfterSilence(-82))
-        assertEquals(15, farAfterSilence(-82, plain))
+        assertEquals(25, farAfterSilence(-82))
+        assertEquals(25, farAfterSilence(-82, plain))
     }
 
     @Test fun silenceOfACloseDeviceIsIgnored() {
@@ -131,6 +131,69 @@ class ProximityEngineTest {
         assertEquals(emptyList<Any>(), run(e, 0, 15, -95))
         e.rearm(15_000)
         assertEquals(Action.FAR, run(e, 16, 40, -95).first().second)
+    }
+
+    @Test fun aStrayValueAfterASilenceIsNotAReturn() {
+        for (c in listOf(EngineConfig(), plain, EngineConfig(smoothing = Smoothing.STRONG))) {
+            val e = ProximityEngine(startedAt = 0, config = c, initialState = State.FAR)
+            for (s in 0..60) {
+                // Heard every 6 s only; the first value is absurd, as in the real history
+                if (s % 6 == 0) e.onSample(if (s == 0) -1 else -84, s * 1000L)
+                val action = e.tick(s * 1000L, threshold)
+                if (c.smoothing != Smoothing.OFF) assertNull("${c.smoothing} at $s s", action)
+                else if (s < 12) assertNull(action)
+            }
+        }
+    }
+
+    @Test fun strayValueInSparseSamplesIsDropped() {
+        val e = ProximityEngine(startedAt = 0, initialState = State.FAR)
+        for (s in 0..90) {
+            if (s % 6 == 0) e.onSample(if (s == 48) -1 else -84, s * 1000L)
+            assertNull(e.tick(s * 1000L, threshold))
+        }
+    }
+
+    @Test fun cooldownSurvivesANewScan() {
+        val e = ProximityEngine(startedAt = 0, config = plain)
+        assertEquals(listOf(10 to Action.FAR), run(e, 0, 10, -90))
+        e.restart(20_000, State.UNKNOWN)
+        assertNull(e.level())
+        assertEquals(listOf(70 to Action.FAR), run(e, 20, 100, -90))
+    }
+
+    @Test fun heldDeviceIsLeftAloneUntilItHasBeenBack() {
+        val e = ProximityEngine(startedAt = 0)
+        run(e, 0, 20, -95)
+        e.hold(21_000)
+        assertEquals(emptyList<Any>(), run(e, 21, 300, -95))
+        e.restart(301_000, State.UNKNOWN) // a new scan does not forget it
+        assertEquals(emptyList<Any>(), run(e, 301, 400, -95))
+        assertEquals(true, e.held)
+        // Back within the limits, even below the return limit, then away again
+        assertEquals(emptyList<Any>(), run(e, 401, 430, -78))
+        assertEquals(false, e.held)
+        assertEquals(Action.FAR, run(e, 431, 480, -95).single().second)
+    }
+
+    @Test fun connectionByHandIsToldFromAFailedDisconnection() {
+        val failed = LinkWatch().apply { onDeparture() }
+        assertEquals(false, (0..60).any { failed.connectedByHand(true, it * 1000L) })
+
+        val byItself = LinkWatch().apply { onDeparture() }
+        assertEquals(false, byItself.connectedByHand(false, 1_000))
+        assertEquals(false, byItself.connectedByHand(true, 3_000))
+
+        val byHand = LinkWatch().apply { onDeparture() }
+        byHand.connectedByHand(false, 1_000)
+        assertEquals(true, byHand.connectedByHand(true, 30_000))
+        assertEquals(false, byHand.connectedByHand(true, 31_000)) // told once
+        byHand.connectedByHand(false, 40_000)
+        assertEquals(true, byHand.connectedByHand(true, 60_000)) // and again after another cut by the user
+
+        val byTheApp = LinkWatch().apply { onDeparture(); connectedByHand(false, 1_000); onReturn() }
+        byTheApp.connectedByHand(false, 20_000)
+        assertEquals(false, byTheApp.connectedByHand(true, 30_000))
     }
 
     @Test fun configChangesApplyLive() {

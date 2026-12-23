@@ -9,9 +9,9 @@ import java.util.concurrent.TimeUnit
 object RootBridge {
     private val main = Handler(Looper.getMainLooper())
 
-    fun run(context: Context, op: ShizukuBridge.Op, mac: String, onResult: (String) -> Unit) {
+    fun run(context: Context, op: LinkOp, mac: String, onResult: (String) -> Unit) {
         val apk = context.applicationInfo.sourceDir
-        val method = if (op == ShizukuBridge.Op.DISCONNECT) "disconnect" else "connect"
+        val method = if (op == LinkOp.DISCONNECT) "disconnect" else "connect"
         // mac is validated by Settings.normalizeMac, apk is the system-assigned path: safe to inline
         val cmd = "CLASSPATH=$apk app_process /system/bin com.alexis.btfar.RootMain $method $mac"
         Thread {

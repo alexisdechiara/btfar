@@ -32,17 +32,22 @@ class SignalFilter {
     private var variance = 0.0
     private var lastAt = 0L
 
+    /** Values added since the median is complete. */
+    private var seen = 0
+
     var level: Double? = null
         private set
 
     fun add(rssi: Int, now: Long, smoothing: Smoothing) {
         recent.addLast(now to rssi)
-        while (now - recent.first().first > smoothing.medianSpanMs) recent.removeFirst()
+        // A connected headset may only be heard every 5 to 10 s: below three values, a median drops nothing
+        while (recent.size > MIN_VALUES && now - recent.first().first > smoothing.medianSpanMs) recent.removeFirst()
         val sorted = recent.map { it.second }.sorted()
         val measured = (sorted[(sorted.size - 1) / 2] + sorted[sorted.size / 2]) / 2.0
 
         val previous = level
-        if (previous == null) {
+        // The first values are not trusted one by one: the level starts from their median
+        if (previous == null || recent.size < MIN_VALUES || ++seen == 1) {
             level = measured
             variance = smoothing.noiseVariance
         } else {
@@ -56,6 +61,11 @@ class SignalFilter {
 
     fun reset() {
         recent.clear()
+        seen = 0
         level = null
+    }
+
+    companion object {
+        const val MIN_VALUES = 3
     }
 }

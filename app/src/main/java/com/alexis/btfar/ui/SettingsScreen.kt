@@ -27,6 +27,8 @@ import com.alexis.btfar.ThemeMode
 fun SettingsScreen(actions: AppActions) {
     val ctx = LocalContext.current
     rememberResumeTick() // re-reads permissions and battery state when coming back
+    val slowAway by Settings.slowScanAway.collectAsStateWithLifecycle()
+    val respectManual by Settings.respectManual.collectAsStateWithLifecycle()
     val onlyConnected by Settings.onlyWhenConnected.collectAsStateWithLifecycle()
     val onBoot by Settings.startOnBoot.collectAsStateWithLifecycle()
     val exponent by Settings.exponentX10.collectAsStateWithLifecycle()
@@ -87,6 +89,8 @@ fun SettingsScreen(actions: AppActions) {
         item {
             ItemGroup(
                 { SwitchItem(it, "Seulement si l'appareil est connecté", "Économise la batterie. La mesure continue après un départ, pour détecter le retour.", R.drawable.ic_battery_saver, onlyConnected) { v -> Settings.setOnlyWhenConnected(v) } },
+                { SwitchItem(it, "Ralentir la mesure après un départ", "Économise un peu de batterie. Le retour est vu quelques secondes plus tard.", R.drawable.ic_battery_saver, slowAway) { v -> Settings.setSlowScanAway(v) } },
+                { SwitchItem(it, "Respecter mes reconnexions", "Un appareil reconnecté à la main n'est plus coupé avant son prochain retour.", R.drawable.ic_link, respectManual) { v -> Settings.setRespectManual(v) } },
                 { SwitchItem(it, "Relancer au démarrage du téléphone", "Si la surveillance était active.", R.drawable.ic_restart_alt, onBoot) { v -> Settings.setStartOnBoot(v) } },
                 { ActionItem(it, "Réactivité", "Lissage du signal et délais.", R.drawable.ic_tune, onClick = actions.openAdvanced) },
             )

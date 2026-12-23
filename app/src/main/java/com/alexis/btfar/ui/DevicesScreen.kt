@@ -16,6 +16,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.alexis.btfar.CompanionBridge
 import com.alexis.btfar.Device
 import com.alexis.btfar.R
 import com.alexis.btfar.Settings
@@ -30,10 +31,13 @@ fun DevicesScreen(actions: AppActions) {
     val method by Settings.method.collectAsStateWithLifecycle()
     val format = rememberLevelFormat()
     LaunchedEffect(tick, devices.size) { ctx.matchPairedDevices() }
-    val shizukuReady = rememberShizukuStatus() == ShizukuBridge.Status.READY
+    val companion = CompanionBridge.supported(ctx)
+    // Shizuku is only offered where Android cannot do without it
+    val shizukuReady = !companion && rememberShizukuStatus() == ShizukuBridge.Status.READY
+    val toAllow = rememberDevicesToAllow(devices)
 
     AppScreen("Appareils") {
-        item { MethodStatus(method, shizukuReady) }
+        item { MethodStatus(method, shizukuReady, companionReady = companion && toAllow.isEmpty()) }
 
         item { SectionHeader("Surveillés") }
         item {
@@ -48,11 +52,16 @@ fun DevicesScreen(actions: AppActions) {
         item { SectionHeader("Méthode de déconnexion") }
         item {
             ItemGroup(
-                { ChoiceItem(it, "Shizuku", "Recommandé. L'app agit elle-même, sans root.", method == Settings.METHOD_SHIZUKU) { Settings.setMethod(Settings.METHOD_SHIZUKU) } },
+                if (!companion) null else { { ChoiceItem(it, "Android", "Recommandé. Rien à installer ni à relancer.", method == Settings.METHOD_COMPANION) { Settings.setMethod(Settings.METHOD_COMPANION) } } },
+                if (companion) null else { { ChoiceItem(it, "Shizuku", "Recommandé. L'app agit elle-même, sans root.", method == Settings.METHOD_SHIZUKU) { Settings.setMethod(Settings.METHOD_SHIZUKU) } } },
                 { ChoiceItem(it, "MacroDroid", "L'app prévient, MacroDroid agit.", method == Settings.METHOD_MACRODROID) { Settings.setMethod(Settings.METHOD_MACRODROID) } },
                 { ChoiceItem(it, "Root", "Pour un téléphone déjà rooté.", method == Settings.METHOD_ROOT) { Settings.setMethod(Settings.METHOD_ROOT) } },
                 { ChoiceItem(it, "Aucune", "L'app mesure et note, sans rien déconnecter.", method == Settings.METHOD_OFF) { Settings.setMethod(Settings.METHOD_OFF) } },
             )
+        }
+        if (method == Settings.METHOD_COMPANION && companion && toAllow.isNotEmpty()) {
+            item { SectionHeader("À autoriser") }
+            item { CompanionGuide(toAllow) }
         }
         if (method == Settings.METHOD_SHIZUKU && !shizukuReady) {
             item { SectionHeader("Préparer Shizuku") }
@@ -71,14 +80,18 @@ private fun rules(d: Device, format: LevelFormat): String = if (!d.enabled) "Ign
 ).joinToString(", ").ifEmpty { "surveillé, sans action" }.replaceFirstChar { it.uppercase() }
 
 @Composable
-private fun MethodStatus(method: String, shizukuReady: Boolean) {
+private fun MethodStatus(method: String, shizukuReady: Boolean, companionReady: Boolean) {
     // null: handled elsewhere, the app cannot tell whether it is ready
     val ready: Boolean? = when (method) {
+        Settings.METHOD_COMPANION -> companionReady
         Settings.METHOD_SHIZUKU -> shizukuReady
         Settings.METHOD_OFF -> false
         else -> null
     }
     val (title, detail) = when (method) {
+        Settings.METHOD_COMPANION ->
+            if (companionReady) "Prêt" to "Tes appareils seront déconnectés et reconnectés automatiquement."
+            else "Une autorisation manque" to "Autorise l'app plus bas, une seule fois par appareil."
         Settings.METHOD_SHIZUKU ->
             if (shizukuReady) "Prêt" to "Tes appareils seront déconnectés et reconnectés automatiquement."
             else "Shizuku n'est pas prêt" to "Suis les étapes plus bas. Après un redémarrage du téléphone, il suffit de relancer Shizuku."

@@ -10,6 +10,9 @@ object EventLog {
     data class Entry(val time: Long, val text: String)
 
     private const val MAX_ENTRIES = 200
+    /** Repeats are looked for among the latest entries only, so that a new series gets its own line. */
+    private const val RECENT = 5
+    private const val TIMES = " · ×"
     private val _entries = MutableStateFlow<List<Entry>>(emptyList())
     val entries: StateFlow<List<Entry>> = _entries
     private var file: File? = null
@@ -31,6 +34,20 @@ object EventLog {
         val entry = Entry(System.currentTimeMillis(), text.replace('\n', ' ').replace('\t', ' '))
         _entries.value = (listOf(entry) + _entries.value).take(MAX_ENTRIES)
         save()
+    }
+
+    /** Like [add], but a repeat of a recent [text] is counted on its line instead of adding one. */
+    @Synchronized
+    fun addOrCount(text: String) {
+        _entries.value = counted(_entries.value, Entry(System.currentTimeMillis(), text)).take(MAX_ENTRIES)
+        save()
+    }
+
+    fun counted(entries: List<Entry>, entry: Entry): List<Entry> {
+        val i = entries.take(RECENT).indexOfFirst { it.text == entry.text || it.text.startsWith(entry.text + TIMES) }
+        if (i < 0) return listOf(entry) + entries
+        val times = entries[i].text.substringAfter(entry.text + TIMES, "1").toIntOrNull() ?: 1
+        return listOf(entry.copy(text = "${entry.text}$TIMES${times + 1}")) + entries.filterIndexed { j, _ -> j != i }
     }
 
     @Synchronized
